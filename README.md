@@ -99,8 +99,13 @@ arcadedb/schema/
 
 ## Optional features (`arcadedb-protocol`)
 
+- `ahash` — aHash maps as first-class wire maps
+  (`ahash::AHashMap<String, V>` binds as the wire `Map` and decodes back
+  into an `AHashMap`).
 - `cache` — transient KV facade over the Redis plugin (`client.cache()`).
 - `decimal` — exact `rust_decimal::Decimal` mapping for `DECIMAL` columns.
+- `fxhash` — rustc's FxHash maps as first-class wire maps
+  (`rustc_hash::FxHashMap<String, V>`).
 - `rayon` — parallel decode of large batches.
 - `serde` — serde impls for wire-identity types.
 

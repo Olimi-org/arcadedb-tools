@@ -307,7 +307,27 @@ pub trait ToGrpcRecord {
     /// The properties as a `name → value` map for SQL `:param` binding
     /// (`query`/`query_with_values`), where the *record* shape doesn't apply —
     /// `Option::None` fields stay absent, exactly like `props()`.
-    fn to_param_map(&self) -> HashMap<String, GrpcValue> {
+    ///
+    /// The map type is the caller's choice — `std::collections::HashMap`,
+    /// `ahash::AHashMap`, `rustc_hash::FxHashMap`, or the crate's own
+    /// [`Params`](crate::Params):
+    ///
+    /// ```ignore
+    /// use arcadedb_protocol::Params;
+    ///
+    /// // the crate's own parameter map:
+    /// let params = dto.to_param_map::<Params>();
+    /// // an aHash map (the `ahash` feature):
+    /// let params = dto.to_param_map::<ahash::AHashMap<String, GrpcValue>>();
+    /// ```
+    ///
+    /// The target type must be pinned by the call site (an annotation or a
+    /// turbofish): the compiler cannot pick a map type out of thin air, and
+    /// a bare `dto.to_param_map()` leaves the type unconstrained.
+    fn to_param_map<M: FromIterator<(String, GrpcValue)>>(&self) -> M
+    where
+        Self: Sized,
+    {
         self.props()
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
@@ -370,7 +390,19 @@ pub fn props_diff<T: ToGrpcRecord + ?Sized>(old: &T, new: &T) -> Vec<(String, Gr
 
 /// [`props_diff`] as a `:param` map — bind it after `SET`-ing exactly the
 /// changed columns (build the SET list from the map's keys).
-pub fn changed_param_map<T: ToGrpcRecord + ?Sized>(old: &T, new: &T) -> HashMap<String, GrpcValue> {
+///
+/// The map type is the caller's choice — `std::collections::HashMap`,
+/// `ahash::AHashMap`, `rustc_hash::FxHashMap`, or the crate's own
+/// [`Params`](crate::Params) — and must be pinned by the call site:
+///
+/// ```ignore
+/// let changed = changed_param_map::<Params, _>(&old, &new);
+/// let changed = changed_param_map::<ahash::AHashMap<String, GrpcValue>, _>(&old, &new);
+/// ```
+pub fn changed_param_map<M: FromIterator<(String, GrpcValue)>, T: ToGrpcRecord + ?Sized>(
+    old: &T,
+    new: &T,
+) -> M {
     props_diff(old, new).into_iter().collect()
 }
 

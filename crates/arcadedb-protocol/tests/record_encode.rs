@@ -206,7 +206,7 @@ fn borrowed_slices_encode_as_lists_and_params() {
         weights: &[0.5, 1.0],
         keywords: Some("spire"),
     };
-    let map = params.to_param_map();
+    let map: std::collections::HashMap<String, GrpcValue> = params.to_param_map();
 
     assert!(map.contains_key("qTokens"));
     assert!(map.contains_key("qWeights"));
@@ -244,7 +244,7 @@ fn borrowed_slices_encode_as_lists_and_params() {
         weights: &[],
         keywords: None,
     };
-    let map = empty.to_param_map();
+    let map: std::collections::HashMap<String, GrpcValue> = empty.to_param_map();
     assert!(!map.contains_key("keywords"));
     assert!(
         map.contains_key("qTokens"),
@@ -673,7 +673,9 @@ fn props_diff_reports_only_changed_columns() {
     assert_eq!(diff[0].0, "title");
     assert_eq!(diff[0].1.kind, Some(Kind::StringValue("B".into())));
     assert_eq!(
-        changed_param_map(&old, &new).keys().collect::<Vec<_>>(),
+        changed_param_map::<std::collections::HashMap<String, GrpcValue>, _>(&old, &new)
+            .keys()
+            .collect::<Vec<_>>(),
         ["title"]
     );
 

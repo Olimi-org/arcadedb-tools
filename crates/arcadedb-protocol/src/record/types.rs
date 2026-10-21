@@ -321,6 +321,52 @@ impl<'de, T: FromGrpcValue<'de>> FromGrpcValue<'de> for BTreeMap<String, T> {
     }
 }
 
+/// aHash map — the same wire shape as [`HashMap`] (`MapValue`, string keys)
+/// for callers whose map type is `ahash::AHashMap`. Requires the `ahash`
+/// feature; the wire bytes are identical to the std-map path.
+#[cfg(feature = "ahash")]
+impl<'de, T: FromGrpcValue<'de>> FromGrpcValue<'de> for ahash::AHashMap<String, T> {
+    fn from_grpc_value(v: &'de GrpcValue) -> Result<Self, RecordDecodeError> {
+        let map = match &v.kind {
+            Some(Kind::MapValue(m)) => m,
+            _ => return Err(RecordDecodeError::type_mismatch("map", kind_name(&v.kind))),
+        };
+        let mut out = ahash::AHashMap::with_capacity(map.entries.len());
+        for (k, entry) in &map.entries {
+            let decoded = T::from_grpc_value(entry).map_err(|e| {
+                let path = format!("map[{k}]");
+                e.with_field(&path)
+            })?;
+            out.insert(k.clone(), decoded);
+        }
+        Ok(out)
+    }
+}
+
+/// FxHash map (`rustc_hash::FxHashMap`) — the same wire shape as
+/// [`HashMap`] (`MapValue`, string keys) for callers whose map type is
+/// rustc's FxHash. Requires the `fxhash` feature; the wire bytes are
+/// identical to the std-map path.
+#[cfg(feature = "fxhash")]
+impl<'de, T: FromGrpcValue<'de>> FromGrpcValue<'de> for rustc_hash::FxHashMap<String, T> {
+    fn from_grpc_value(v: &'de GrpcValue) -> Result<Self, RecordDecodeError> {
+        let map = match &v.kind {
+            Some(Kind::MapValue(m)) => m,
+            _ => return Err(RecordDecodeError::type_mismatch("map", kind_name(&v.kind))),
+        };
+        let mut out = rustc_hash::FxHashMap::default();
+        out.reserve(map.entries.len());
+        for (k, entry) in &map.entries {
+            let decoded = T::from_grpc_value(entry).map_err(|e| {
+                let path = format!("map[{k}]");
+                e.with_field(&path)
+            })?;
+            out.insert(k.clone(), decoded);
+        }
+        Ok(out)
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Sets
 // ---------------------------------------------------------------------------
@@ -359,6 +405,50 @@ macro_rules! impl_set {
 
 impl_set!(HashSet, Eq + std::hash::Hash);
 impl_set!(BTreeSet, Ord);
+
+/// aHash set — the same wire shape as [`HashSet`] (`ListValue`), decoded
+/// into an `ahash::AHashSet`. Requires the `ahash` feature.
+#[cfg(feature = "ahash")]
+impl<'de, T: FromGrpcValue<'de> + Eq + std::hash::Hash> FromGrpcValue<'de> for ahash::AHashSet<T> {
+    fn from_grpc_value(v: &'de GrpcValue) -> Result<Self, RecordDecodeError> {
+        let list = match &v.kind {
+            Some(Kind::ListValue(l)) => l,
+            _ => return Err(RecordDecodeError::type_mismatch("list", kind_name(&v.kind))),
+        };
+        let mut out = ahash::AHashSet::new();
+        for (i, item) in list.values.iter().enumerate() {
+            let decoded = T::from_grpc_value(item).map_err(|e| {
+                let path = format!("set[{i}]");
+                e.with_field(&path)
+            })?;
+            out.insert(decoded);
+        }
+        Ok(out)
+    }
+}
+
+/// FxHash set (`rustc_hash::FxHashSet`) — the same wire shape as
+/// [`HashSet`] (`ListValue`). Requires the `fxhash` feature.
+#[cfg(feature = "fxhash")]
+impl<'de, T: FromGrpcValue<'de> + Eq + std::hash::Hash> FromGrpcValue<'de>
+    for rustc_hash::FxHashSet<T>
+{
+    fn from_grpc_value(v: &'de GrpcValue) -> Result<Self, RecordDecodeError> {
+        let list = match &v.kind {
+            Some(Kind::ListValue(l)) => l,
+            _ => return Err(RecordDecodeError::type_mismatch("list", kind_name(&v.kind))),
+        };
+        let mut out = rustc_hash::FxHashSet::default();
+        for (i, item) in list.values.iter().enumerate() {
+            let decoded = T::from_grpc_value(item).map_err(|e| {
+                let path = format!("set[{i}]");
+                e.with_field(&path)
+            })?;
+            out.insert(decoded);
+        }
+        Ok(out)
+    }
+}
 
 // ---------------------------------------------------------------------------
 // Dates

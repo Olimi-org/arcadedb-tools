@@ -124,8 +124,84 @@ pub fn derive_record_encode(input: TokenStream) -> TokenStream {
 // Expand
 // ---------------------------------------------------------------------------
 
+/// Reject the alternative-hasher map types (`ahash::AHashMap`,
+/// `rustc_hash::FxHashMap`) when the matching feature is off: the wire
+/// mapping needs the protocol's `FromGrpcValue` impl, which only exists
+/// with the feature. Failing here names the fix, instead of leaving the
+/// user with a trait-bound error deep in the generated code.
+fn check_alt_hasher_fields(input: &DeriveInput) -> syn::Result<()> {
+    match &input.data {
+        Data::Struct(d) => {
+            for field in d.fields.iter() {
+                check_alt_hasher_type(&field.ty)?;
+            }
+        }
+        Data::Enum(e) => {
+            for variant in &e.variants {
+                for field in variant.fields.iter() {
+                    check_alt_hasher_type(&field.ty)?;
+                }
+            }
+        }
+        Data::Union(_) => {}
+    }
+    Ok(())
+}
+
+/// Walk a field type looking for the alternative-hasher map types.
+fn check_alt_hasher_type(ty: &Type) -> syn::Result<()> {
+    match ty {
+        Type::Path(tp) => {
+            if let Some(seg) = tp.path.segments.last() {
+                let name = seg.ident.to_string();
+                if name == "AHashMap" && !cfg!(feature = "ahash") {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "RecordEncode/RecordDecode: `AHashMap` fields need the `ahash` feature",
+                    ));
+                }
+                if name == "FxHashMap" && !cfg!(feature = "fxhash") {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "RecordEncode/RecordDecode: `FxHashMap` fields need the `fxhash` feature",
+                    ));
+                }
+                if name == "AHashSet" && !cfg!(feature = "ahash") {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "RecordEncode/RecordDecode: `AHashSet` fields need the `ahash` feature",
+                    ));
+                }
+                if name == "FxHashSet" && !cfg!(feature = "fxhash") {
+                    return Err(syn::Error::new(
+                        ty.span(),
+                        "RecordEncode/RecordDecode: `FxHashSet` fields need the `fxhash` feature",
+                    ));
+                }
+                // Recurse into the generic arguments (`Option<AHashMap<..>>`,
+                // `Vec<AHashMap<..>>`, …).
+                if let PathArguments::AngleBracketed(args) = &seg.arguments {
+                    for arg in &args.args {
+                        if let GenericArgument::Type(inner) = arg {
+                            check_alt_hasher_type(inner)?;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        }
+        Type::Reference(r) => check_alt_hasher_type(&r.elem),
+        Type::Slice(s) => check_alt_hasher_type(&s.elem),
+        Type::Array(a) => check_alt_hasher_type(&a.elem),
+        Type::Paren(p) => check_alt_hasher_type(&p.elem),
+        Type::Group(g) => check_alt_hasher_type(&g.elem),
+        _ => Ok(()),
+    }
+}
+
 fn expand_derive(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
+    check_alt_hasher_fields(input)?;
     // Generic *lifetime* parameters are allowed (borrowed decode: a
     // `Row<'a>` holding `&'a str` / `Cow<'a, str>` / `&'a [u8]` fields
     // borrows from the record being decoded). Type/const generics remain
@@ -1468,6 +1544,7 @@ fn synth_field_let(
 
 fn expand_encode_derive(input: &DeriveInput) -> syn::Result<TokenStream2> {
     let name = &input.ident;
+    check_alt_hasher_fields(input)?;
     // Same generics policy as the decode side: at most one lifetime parameter
     // (write DTOs borrow `&str` fields from their inputs), no type/const
     // generics — the wire mapping is fully concrete per type.
@@ -2082,8 +2159,9 @@ fn container_inner<'a>(
     Ok(inner)
 }
 
-/// The value type of a `HashMap<String, T>` / `BTreeMap<String, T>` (map keys
-/// must be `String` — the wire map only carries string keys).
+/// The value type of a `HashMap<String, T>` / `BTreeMap<String, T>` /
+/// `AHashMap<String, T>` / `FxHashMap<String, T>` (map keys must be
+/// `String` — the wire map only carries string keys).
 fn map_value_type<'a>(ty: &'a Type, seg: &'a syn::PathSegment) -> syn::Result<&'a Type> {
     let PathArguments::AngleBracketed(args) = &seg.arguments else {
         return Err(syn::Error::new(ty.span(), "`map` needs type arguments"));
@@ -2146,12 +2224,14 @@ enum DbType {
     /// `decimal_v` directly: a DTO naming the type without the feature fails
     /// loudly there, which is stricter than the old silent fallback.
     Decimal,
-    /// `Vec<T>` / `HashSet<T>` / `BTreeSet<T>` / `&[T]` — all wire lists
+    /// `Vec<T>` / `HashSet<T>` / `BTreeSet<T>` / `AHashSet<T>` /
+    /// `FxHashSet<T>` / `&[T]` — all wire lists
     /// (`SET OF` vs `LIST OF` intent lives in the DTO field's Rust type).
     /// Inner `None` = foreign element (a nested `RecordEncode` struct),
     /// encoded through its own fallback.
     List(Box<Option<DbType>>),
-    /// `HashMap<String, T>` / `BTreeMap<String, T>` — wire maps.
+    /// `HashMap<String, T>` / `BTreeMap<String, T>` / `AHashMap<String, T>` /
+    /// `FxHashMap<String, T>` — wire maps.
     Map(Box<Option<DbType>>),
 }
 
@@ -2237,7 +2317,19 @@ fn classify(ty: &Type) -> syn::Result<Classification> {
         "DateTime" => DbType::DateTime,
         "NaiveDate" => DbType::NaiveDate,
         "Decimal" => DbType::Decimal,
-        "Vec" | "HashSet" | "BTreeSet" => {
+        "Vec" | "HashSet" | "BTreeSet" | "AHashSet" | "FxHashSet" => {
+            if seg.ident == "AHashSet" && !cfg!(feature = "ahash") {
+                return Err(syn::Error::new(
+                    ty.span(),
+                    "RecordEncode/RecordDecode: `AHashSet` fields need the `ahash` feature",
+                ));
+            }
+            if seg.ident == "FxHashSet" && !cfg!(feature = "fxhash") {
+                return Err(syn::Error::new(
+                    ty.span(),
+                    "RecordEncode/RecordDecode: `FxHashSet` fields need the `fxhash` feature",
+                ));
+            }
             if vec_u8(ty) {
                 DbType::Bytes
             } else {
@@ -2245,7 +2337,23 @@ fn classify(ty: &Type) -> syn::Result<Classification> {
                 DbType::List(Box::new(elem_classification(elem_ty)?))
             }
         }
-        "HashMap" | "BTreeMap" => {
+        "HashMap" | "BTreeMap" | "AHashMap" | "FxHashMap" => {
+            // The alternative hashers are wire maps like the std ones, but
+            // their decode side needs the protocol's `FromGrpcValue` impl —
+            // which only exists with the matching feature. Fail with the
+            // fix, not with a trait-bound error deep in the generated code.
+            if seg.ident == "AHashMap" && !cfg!(feature = "ahash") {
+                return Err(syn::Error::new(
+                    ty.span(),
+                    "RecordEncode/RecordDecode: `AHashMap` fields need the `ahash` feature",
+                ));
+            }
+            if seg.ident == "FxHashMap" && !cfg!(feature = "fxhash") {
+                return Err(syn::Error::new(
+                    ty.span(),
+                    "RecordEncode/RecordDecode: `FxHashMap` fields need the `fxhash` feature",
+                ));
+            }
             let value_ty = map_value_type(ty, seg)?;
             DbType::Map(Box::new(elem_classification(value_ty)?))
         }

@@ -29,6 +29,19 @@
 //!   instead of hand-assembling `GrpcValue`/`GrpcRecord` protos.
 //! - Value builders ([`Params`], [`IntoGrpcValue`]) for fixture/test code.
 //!
+//! ## Optional features
+//!
+//! - `ahash` — aHash maps as first-class wire maps:
+//!   `ahash::AHashMap<String, V>` binds as the wire `Map` (encode) and
+//!   decodes back into an `AHashMap` (decode), so a DTO field or a
+//!   `params!` value can be an aHash map with no std↔aHash conversion.
+//! - `cache` — transient KV facade over the Redis plugin (`client.cache()`).
+//! - `decimal` — exact `rust_decimal::Decimal` mapping for `DECIMAL` columns.
+//! - `fxhash` — rustc's FxHash maps as first-class wire maps
+//!   (`rustc_hash::FxHashMap<String, V>`), same as the `ahash` feature.
+//! - `rayon` — parallel decode of large batches.
+//! - `serde` — serde impls for wire-identity types (`Link` ↔ rid string).
+//!
 //! ## What's NOT here
 //!
 //! Identity types and query/repository layers. ArcadeDB's native RID
@@ -115,6 +128,19 @@ pub use record::{
     changed_param_map, from_map_via_value, props_diff, DecodeFromMap, FromGrpcValue, Link,
     RecordDecodeError, ToGrpcRecord,
 };
+
+/// The `ahash` crate, re-exported for the `ahash` feature — so callers can
+/// name the map type the crate's conversions accept
+/// (`arcadedb_protocol::ahash::AHashMap`) without pinning their own
+/// `ahash` version.
+#[cfg(feature = "ahash")]
+pub use ahash;
+
+/// The `rustc-hash` crate, re-exported for the `fxhash` feature — so
+/// callers can name `arcadedb_protocol::rustc_hash::FxHashMap` without
+/// pinning their own `rustc-hash` version.
+#[cfg(feature = "fxhash")]
+pub use rustc_hash;
 
 /// Implement [`DecodeFromMap`](record::DecodeFromMap) for a manual
 /// [`FromGrpcValue`](record::FromGrpcValue) type through the clone-based

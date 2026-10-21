@@ -1,6 +1,6 @@
 [package]
 name = "arcadedb-record-macros"
-version = "0.2.0"
+version = "0.3.0"
 description = "Procedural macros for arcadedb-protocol: derive TryFrom<&GrpcRecord> and FromGrpcValue for model structs."
 repository = "https://github.com/Olimi-org/arcadedb-tools"
 homepage = "https://github.com/Olimi-org/arcadedb-tools"
@@ -12,6 +12,16 @@ categories = ["database", "development-tools::procedural-macro-helpers"]
 
 [lib]
 proc-macro = true
+
+[features]
+# Accept `ahash::AHashMap` fields in the derives (wire `Map` on encode,
+# `FromGrpcValue` on decode). Forwarded by `arcadedb-protocol`'s `ahash`
+# feature — enable that one; this crate's feature only exists so the
+# derives can be used standalone.
+ahash = []
+# The same, for `rustc_hash::FxHashMap` fields. Forwarded by
+# `arcadedb-protocol`'s `fxhash` feature.
+fxhash = []
 
 [dependencies]
 proc-macro2 = "1"

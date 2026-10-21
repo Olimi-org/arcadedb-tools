@@ -130,8 +130,8 @@ pub fn decimal_v(d: rust_decimal::Decimal) -> GrpcValue {
 /// [`ToGrpcRecord::to_param_map`](crate::record::ToGrpcRecord) output.
 ///
 /// ```ignore
-    /// client.query_with_values(db, &sql, [("item_id", i64_v(id))])?;
-/// client.query_with_values(db, &sql, SearchParams { .. }.to_param_map())?;
+/// client.query_with_values(db, &sql, [("item_id", i64_v(id))])?;
+/// client.query_with_values(db, &sql, SearchParams { .. }.to_param_map::<Params>())?;
 /// ```
 #[derive(Debug, Clone, Default)]
 pub struct Params(pub std::collections::HashMap<String, GrpcValue>);
@@ -153,6 +153,25 @@ impl From<std::collections::HashMap<String, GrpcValue>> for Params {
     }
 }
 
+/// An aHash map of bound parameters — the `ahash` feature's counterpart of
+/// the std-map conversion above. The parameter map itself stays the crate's
+/// own; only the SOURCE map type is the caller's choice.
+#[cfg(feature = "ahash")]
+impl From<ahash::AHashMap<String, GrpcValue>> for Params {
+    fn from(map: ahash::AHashMap<String, GrpcValue>) -> Self {
+        Params(map.into_iter().collect())
+    }
+}
+
+/// An FxHash map of bound parameters — the `fxhash` feature's counterpart of
+/// the std-map conversion above.
+#[cfg(feature = "fxhash")]
+impl From<rustc_hash::FxHashMap<String, GrpcValue>> for Params {
+    fn from(map: rustc_hash::FxHashMap<String, GrpcValue>) -> Self {
+        Params(map.into_iter().collect())
+    }
+}
+
 /// The no-parameters form — `query_scalar::<i64>(sql, ())` reads naturally
 /// next to param'd calls without reaching for an empty map.
 impl From<()> for Params {
@@ -165,6 +184,30 @@ impl core::ops::Deref for Params {
     type Target = std::collections::HashMap<String, GrpcValue>;
     fn deref(&self) -> &Self::Target {
         &self.0
+    }
+}
+
+impl Params {
+    /// Build the parameter map from ANY `(name, value)` map — std, aHash,
+    /// FxHash, BTreeMap, a `Vec`, … — without a per-type `From` impl.
+    ///
+    /// ```ignore
+    /// let mut p = ahash::AHashMap::new();
+    /// p.insert("id".to_string(), i64_v(7));
+    /// let params = Params::from_map(p);
+    /// ```
+    pub fn from_map<M: IntoIterator<Item = (String, GrpcValue)>>(map: M) -> Self {
+        Params(map.into_iter().collect())
+    }
+}
+
+/// Collect a parameter map from any iterator of `(name, value)` pairs —
+/// the generic counterpart of the per-hasher `From` impls. `Params` is
+/// also a valid target for the generic map conversions
+/// ([`to_param_map`](crate::record::ToGrpcRecord::to_param_map)).
+impl FromIterator<(String, GrpcValue)> for Params {
+    fn from_iter<T: IntoIterator<Item = (String, GrpcValue)>>(iter: T) -> Self {
+        Params(iter.into_iter().collect())
     }
 }
 
@@ -268,6 +311,31 @@ impl IntoGrpcValue for i32 {
 /// through one `set`/`params!` entry instead of the caller rebuilding it
 /// with [`map_v`] item by item.
 impl<V: IntoGrpcValue> IntoGrpcValue for std::collections::HashMap<String, V> {
+    fn into_value(self) -> GrpcValue {
+        map_v(self.into_iter().map(|(k, v)| (k, v.into_value())))
+    }
+}
+
+/// aHash maps bind as the wire `Map` too — the same wire kind as
+/// [`std::collections::HashMap`], so an `ahash::AHashMap` can be handed
+/// straight to [`params!`](crate::params!), [`SetClause::set`], a
+/// [`FilterClause`](crate::FilterClause) operator, or [`rec`] without a
+/// std↔aHash conversion in between.
+///
+/// Requires the `ahash` feature.
+#[cfg(feature = "ahash")]
+impl<V: IntoGrpcValue> IntoGrpcValue for ahash::AHashMap<String, V> {
+    fn into_value(self) -> GrpcValue {
+        map_v(self.into_iter().map(|(k, v)| (k, v.into_value())))
+    }
+}
+
+/// FxHash maps (`rustc_hash::FxHashMap`) bind as the wire `Map` — the same
+/// wire kind as [`std::collections::HashMap`].
+///
+/// Requires the `fxhash` feature.
+#[cfg(feature = "fxhash")]
+impl<V: IntoGrpcValue> IntoGrpcValue for rustc_hash::FxHashMap<String, V> {
     fn into_value(self) -> GrpcValue {
         map_v(self.into_iter().map(|(k, v)| (k, v.into_value())))
     }

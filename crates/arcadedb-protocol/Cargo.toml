@@ -1,6 +1,6 @@
 [package]
 name = "arcadedb-protocol"
-version = "0.3.3"
+version = "0.4.0"
 description = "A lightweight gRPC client for ArcadeDB: tonic stubs, a typed record-decode path (RecordDecode derive), and a serde_json bridge."
 repository = "https://github.com/Olimi-org/arcadedb-tools"
 homepage = "https://github.com/Olimi-org/arcadedb-tools"
@@ -24,13 +24,27 @@ cache = ["dep:serde"]
 # Parallel decode/encode of large batches via rayon. Small batches stay
 # sequential.
 rayon = ["dep:rayon"]
+# aHash maps as first-class wire maps: `ahash::AHashMap<String, V>` binds as
+# the wire `Map` (encode) and decodes back into an `AHashMap` (decode), so
+# callers whose map type is aHash never need a std↔aHash conversion.
+# Also teaches the `RecordEncode`/`RecordDecode` derives about
+# `ahash::AHashMap` fields.
+ahash = ["dep:ahash", "arcadedb-record-macros/ahash"]
+# The same, for rustc's FxHash: `rustc_hash::FxHashMap<String, V>` is a
+# first-class wire map in both directions.
+fxhash = ["dep:rustc-hash", "arcadedb-record-macros/fxhash"]
 
 [dependencies]
 rust_decimal = { version = "1", optional = true, default-features = false }
 rayon = { version = "1", optional = true }
+# `serde` is enabled on ahash so a DTO can derive BOTH `RecordDecode` and
+# `serde::Deserialize` with an `AHashMap` column (serde is already in the
+# graph via serde_json).
+ahash = { version = "0.8", optional = true, features = ["serde"] }
+rustc-hash = { version = "2", optional = true }
 thiserror = "2"
 serde = { version = "1", optional = true, features = ["derive"] }
-arcadedb-record-macros = { path = "../arcadedb-record-macros", version = "0.2.0" }
+arcadedb-record-macros = { path = "../arcadedb-record-macros", version = "0.3.0" }
 # chrono is used by the decode bridge to render protobuf Timestamp → RFC3339.
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 http = "1"
@@ -49,6 +63,8 @@ tracing = "0.1"
 tonic-prost-build = "0.14"
 
 [dev-dependencies]
+ahash = "0.8"
+rustc-hash = "2"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 criterion = "0.8"
 prost-types = "0.14"

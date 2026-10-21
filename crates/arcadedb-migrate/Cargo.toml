@@ -1,6 +1,6 @@
 [package]
 name = "arcadedb-migrate"
-version = "0.2.0"
+version = "0.3.0"
 description = "Declarative + override schema migration manager for ArcadeDB, with a `migrate` binary."
 repository = "https://github.com/Olimi-org/arcadedb-tools"
 homepage = "https://github.com/Olimi-org/arcadedb-tools"
@@ -25,7 +25,7 @@ name = "arcadedb-migrate"
 path = "src/bin/migrate.rs"
 
 [dependencies]
-arcadedb-protocol = { path = "../arcadedb-protocol", version = "0.3.0" }
+arcadedb-protocol = { path = "../arcadedb-protocol", version = "0.4.0" }
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
