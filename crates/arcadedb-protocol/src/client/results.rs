@@ -102,6 +102,15 @@ impl QueryResult {
             .map(T::try_from)
             .collect::<Result<Vec<_>, _>>()
     }
+
+    /// Eager typed decode of the whole result set — `rows().collect()` as a
+    /// single call; the first `Err` short-circuits.
+    pub fn rows_all<T>(&self) -> std::result::Result<Vec<T>, RecordDecodeError>
+    where
+        T: for<'r> TryFrom<&'r GrpcRecord, Error = RecordDecodeError>,
+    {
+        self.records.iter().map(T::try_from).collect()
+    }
 }
 
 /// Compiled-in default for the parallel-path batch threshold; override at

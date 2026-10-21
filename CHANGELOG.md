@@ -5,6 +5,16 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.4] — 2026-10-17
+
+### arcadedb-protocol
+
+#### Added
+
+- `QueryResult::rows_all` — typed decode of the whole result set into a
+  `Vec<T>`, failing on the first undecodable row (`rows().collect()` as a
+  single call).
+
 ## [0.3.3] — 2026-09-28
 
 ### arcadedb-record-macros
@@ -65,6 +75,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`count = count + 1`, `checked_at = sysdate()`).
 - `create_and_return`-equivalent form for `upsert_returning`.
 
+[0.3.4]: https://crates.io/crates/arcadedb-protocol/0.3.4
 [0.3.3]: https://crates.io/crates/arcadedb-protocol/0.3.3
 [0.3.2]: https://crates.io/crates/arcadedb-protocol/0.3.2
 [0.3.1]: https://crates.io/crates/arcadedb-protocol/0.3.1
