@@ -808,12 +808,7 @@ mod tests {
         assert!(!slug.constraints.not_null);
         assert!(slug.constraints.default.is_none());
 
-        let checksum_p = s
-            .type_("page")
-            .unwrap()
-            .properties
-            .get("checksum")
-            .unwrap();
+        let checksum_p = s.type_("page").unwrap().properties.get("checksum").unwrap();
         assert_eq!(checksum_p.type_name, "STRING");
         let d = checksum_p.constraints.default.as_ref().unwrap();
         assert_eq!(
@@ -843,7 +838,12 @@ mod tests {
             "date()"
         );
 
-        let sections = s.type_("article").unwrap().properties.get("sections").unwrap();
+        let sections = s
+            .type_("article")
+            .unwrap()
+            .properties
+            .get("sections")
+            .unwrap();
         assert_eq!(sections.type_name, "LIST");
         assert_eq!(sections.constraints.default.as_ref().unwrap().text(), "[]");
 

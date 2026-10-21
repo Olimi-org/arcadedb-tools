@@ -74,8 +74,8 @@ pub mod proto {
 mod client;
 mod decode;
 mod encode;
-mod filter;
 pub mod error;
+mod filter;
 pub mod options;
 pub mod record;
 
@@ -91,7 +91,7 @@ pub mod scan;
 pub mod stream;
 pub mod testutil;
 
-pub use arcadedb_record_macros::{RecordDecode, RecordEncode, sql};
+pub use arcadedb_record_macros::{sql, RecordDecode, RecordEncode};
 pub use client::{
     consume_stream, ArcadeDbClient, DatabaseClient, QueryResult, QueryResultBatch, StreamSummary,
     Transaction, TxCommands,

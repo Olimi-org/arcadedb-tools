@@ -168,13 +168,8 @@ fn chained_appends_coalesce_into_one_fragment() {
 /// fragment and param.
 #[test]
 fn append_composes_with_sets_on_other_columns() {
-    let c = SetClause::new()
-        .set("name", "oak")
-        .append("labels", "red");
-    assert_eq!(
-        c.sql(),
-        "name = :name, labels = labels || :labels__append"
-    );
+    let c = SetClause::new().set("name", "oak").append("labels", "red");
+    assert_eq!(c.sql(), "name = :name, labels = labels || :labels__append");
     let params = c.into_params().0;
     assert_eq!(params.len(), 2);
     assert_eq!(

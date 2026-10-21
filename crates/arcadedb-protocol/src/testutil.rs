@@ -457,7 +457,10 @@ mod tests {
         }
         // Legacy fixed-name slots and malformed shapes: untouched.
         assert_eq!(dead_owner_pid(&format!("{prefix}_3"), prefix), None);
-        assert_eq!(dead_owner_pid(&format!("{prefix}_x1_{:x}_0", 0xabc), prefix), None);
+        assert_eq!(
+            dead_owner_pid(&format!("{prefix}_x1_{:x}_0", 0xabc), prefix),
+            None
+        );
         assert_eq!(dead_owner_pid("other_p1_1_0", prefix), None);
         // A live foreign process (pid 1): recognized as owned, alive → None.
         assert_eq!(
@@ -483,8 +486,7 @@ mod tests {
     // created lazily on checkout), and `new()` validates nothing.
     #[test]
     fn pool_builder_defaults_to_eight_and_sanitizes_prefix() {
-        let pool =
-            TestPool::builder(ClientOptions::new("", "", "", ""), "my-pool!").build();
+        let pool = TestPool::builder(ClientOptions::new("", "", "", ""), "my-pool!").build();
         assert_eq!(pool.size(), 8);
         assert_eq!(pool.inner.prefix, "mypool");
         let sized = TestPool::builder(ClientOptions::new("", "", "", ""), "p")

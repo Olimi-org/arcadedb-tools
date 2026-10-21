@@ -104,11 +104,10 @@ fn contains_family_emits_expected_forms() {
 
 #[test]
 fn like_and_ilike_bind_patterns() {
-    let f = FilterClause::new().like("name", "Luk%").ilike("name", "LU%");
-    assert_eq!(
-        f.sql(),
-        "name LIKE :name__like AND name ILIKE :name__ilike"
-    );
+    let f = FilterClause::new()
+        .like("name", "Luk%")
+        .ilike("name", "LU%");
+    assert_eq!(f.sql(), "name LIKE :name__like AND name ILIKE :name__ilike");
 }
 
 #[test]
@@ -131,7 +130,10 @@ fn bind_registers_param_without_fragment() {
     assert_eq!(f.sql(), "is_visible = :is_visible");
     let params = f.into_params().0;
     assert_eq!(params.len(), 2);
-    assert_eq!(grpc_value_to_json(&params["cc"]), Value::String("JP".into()));
+    assert_eq!(
+        grpc_value_to_json(&params["cc"]),
+        Value::String("JP".into())
+    );
 }
 
 /// The core safety property, same scan as the SetClause suite: every

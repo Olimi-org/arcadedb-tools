@@ -170,12 +170,7 @@ impl FilterClause {
     }
 
     /// `col BETWEEN :col__from AND :col__to`.
-    pub fn between(
-        mut self,
-        col: &str,
-        from: impl IntoGrpcValue,
-        to: impl IntoGrpcValue,
-    ) -> Self {
+    pub fn between(mut self, col: &str, from: impl IntoGrpcValue, to: impl IntoGrpcValue) -> Self {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__from"));
         let to_name = self.param_name(&format!("{c}__to"));
@@ -207,8 +202,10 @@ impl FilterClause {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__in"));
         self.frags.push(format!("{c} IN :{name}"));
-        self.params
-            .insert(name, crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)));
+        self.params.insert(
+            name,
+            crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)),
+        );
         self
     }
 
@@ -225,8 +222,10 @@ impl FilterClause {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__nin"));
         self.frags.push(format!("{c} NOT IN :{name}"));
-        self.params
-            .insert(name, crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)));
+        self.params.insert(
+            name,
+            crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)),
+        );
         self
     }
 
@@ -248,8 +247,10 @@ impl FilterClause {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__all"));
         self.frags.push(format!("{c} CONTAINSALL :{name}"));
-        self.params
-            .insert(name, crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)));
+        self.params.insert(
+            name,
+            crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)),
+        );
         self
     }
 
@@ -263,8 +264,10 @@ impl FilterClause {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__any"));
         self.frags.push(format!("{c} CONTAINSANY :{name}"));
-        self.params
-            .insert(name, crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)));
+        self.params.insert(
+            name,
+            crate::encode::list_v(values.into_iter().map(IntoGrpcValue::into_value)),
+        );
         self
     }
 
@@ -278,7 +281,10 @@ impl FilterClause {
         // Emit through the same path so the param name stays identical to
         // contains_any's, then wrap the just-pushed fragment.
         let mut this = self.contains_any(col, values);
-        let last = this.frags.last_mut().expect("contains_any pushed a fragment");
+        let last = this
+            .frags
+            .last_mut()
+            .expect("contains_any pushed a fragment");
         *last = format!("NOT ({last})");
         this
     }
@@ -294,13 +300,7 @@ impl FilterClause {
     }
 
     /// The one-flag-per-operator emitter: `{col} {OP} :{col}__{tag}`.
-    fn tagged(
-        mut self,
-        col: &str,
-        tag: &str,
-        op: &str,
-        value: impl IntoGrpcValue,
-    ) -> Self {
+    fn tagged(mut self, col: &str, tag: &str, op: &str, value: impl IntoGrpcValue) -> Self {
         let c = col.to_string();
         let name = self.param_name(&format!("{c}__{tag}"));
         self.frags.push(format!("{c} {op} :{name}"));

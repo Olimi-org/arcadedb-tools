@@ -251,10 +251,7 @@ mod tests {
 
     #[test]
     fn missing_wires_are_the_difference() {
-        let schema = schema_with(
-            "user_shelf",
-            &["item_id", "minutes_total", "last_seen"],
-        );
+        let schema = schema_with("user_shelf", &["item_id", "minutes_total", "last_seen"]);
         assert!(dto_wires_missing(
             &["item_id", "minutes_total", "last_seen"],
             &schema,

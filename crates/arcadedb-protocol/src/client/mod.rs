@@ -52,7 +52,7 @@ pub use transaction::{Transaction, TxCommands};
 /// Surface a gRPC RPC failure as an [`ArcadeDbError`] that includes the
 /// ArcadeDB server's own message (tonic carries it in the `Status`). Without
 /// this, a bare `.context("query failed")?` hides why ArcadeDB rejected the
-    /// request — e.g. "Index 'item[title]' was not found" — making debugging
+/// request — e.g. "Index 'item[title]' was not found" — making debugging
 /// near-impossible. Unlike stringifying, the typed variant keeps the tonic
 /// [`tonic::Code`] and metadata inspectable via [`ArcadeDbError::code`].
 ///

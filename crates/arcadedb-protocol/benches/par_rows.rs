@@ -61,14 +61,8 @@ fn str_v(s: &str) -> GrpcValue {
 fn wide_record(i: usize) -> GrpcRecord {
     GrpcRecord {
         properties: [
-            (
-                "title",
-                format!("Field notes {i} — a practical handbook"),
-            ),
-            (
-                "subtitle",
-                format!("Notes from the field, volume {i}"),
-            ),
+            ("title", format!("Field notes {i} — a practical handbook")),
+            ("subtitle", format!("Notes from the field, volume {i}")),
             ("author", format!("Jane Doe {i}")),
             (
                 "description",
@@ -128,7 +122,7 @@ fn list_record(i: usize) -> GrpcRecord {
     };
     let imgs = GrpcList {
         values: (0..5)
-                .map(|s| str_v(&format!("https://cdn.example/img/{i}/{s}.jpg")))
+            .map(|s| str_v(&format!("https://cdn.example/img/{i}/{s}.jpg")))
             .collect(),
     };
     GrpcRecord {

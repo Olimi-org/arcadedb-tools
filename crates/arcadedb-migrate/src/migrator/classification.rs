@@ -318,11 +318,7 @@ mod tests {
         let pairs = copy_verification_pairs(&stmts);
         assert_eq!(
             pairs,
-            vec![(
-                "readings".to_string(),
-                "readings_lng".to_string(),
-                false
-            )]
+            vec![("readings".to_string(), "readings_lng".to_string(), false)]
         );
     }
 
@@ -341,8 +337,9 @@ mod tests {
 
     #[test]
     fn copy_verification_pairs_filtered_select_still_derives() {
-        let stmts =
-            vec!["INSERT INTO t_lng FROM SELECT * FROM t WHERE external_id IS NOT NULL".to_string()];
+        let stmts = vec![
+            "INSERT INTO t_lng FROM SELECT * FROM t WHERE external_id IS NOT NULL".to_string(),
+        ];
         let pairs = copy_verification_pairs(&stmts);
         assert_eq!(pairs, vec![("t".to_string(), "t_lng".to_string(), false)]);
     }
@@ -359,11 +356,7 @@ mod tests {
         assert_eq!(
             pairs,
             vec![
-                (
-                    "readings".to_string(),
-                    "readings_lng".to_string(),
-                    false
-                ),
+                ("readings".to_string(), "readings_lng".to_string(), false),
                 ("item".to_string(), "item_lng".to_string(), true),
             ]
         );
@@ -443,9 +436,7 @@ mod tests {
     fn ownership_extractors_cover_timeseries_forms() {
         // TimeSeries types are created/dropped with their own keyword.
         assert_eq!(
-            created_type_name(
-                "CREATE TIMESERIES TYPE readings_ts TIMESTAMP ts FIELDS (x INTEGER)"
-            ),
+            created_type_name("CREATE TIMESERIES TYPE readings_ts TIMESTAMP ts FIELDS (x INTEGER)"),
             Some("readings_ts".to_string())
         );
         // The docs/user-command form puts IF NOT EXISTS before the name.
@@ -462,10 +453,7 @@ mod tests {
         );
         // Record-DML on a TS type must NOT count as a type create.
         assert_eq!(created_type_name("CREATE VERTEX t SET x = 1"), None);
-        assert_eq!(
-            created_type_name("INSERT INTO readings_ts SET x = 1"),
-            None
-        );
+        assert_eq!(created_type_name("INSERT INTO readings_ts SET x = 1"), None);
         assert_eq!(
             dropped_type_name("DROP TIMESERIES TYPE IF EXISTS readings_ts"),
             Some("readings_ts".to_string()),

@@ -37,7 +37,9 @@ pub(crate) fn expand_sql(input: TokenStream) -> TokenStream {
     let span = lit.span();
     let errors = validate(&lit.value());
     if !errors.is_empty() {
-        return syn::Error::new(span, errors.join("\n")).to_compile_error().into();
+        return syn::Error::new(span, errors.join("\n"))
+            .to_compile_error()
+            .into();
     }
     quote_spanned!(span => #lit).into()
 }
@@ -216,9 +218,9 @@ fn check_balance(cleaned: &str, errors: &mut Vec<String>) {
                 };
                 match stack.pop() {
                     Some((open, _)) if open == want => {}
-                    Some((open, _)) => errors.push(format!(
-                        "mismatched delimiters: `{open}` closed by `{c}`"
-                    )),
+                    Some((open, _)) => {
+                        errors.push(format!("mismatched delimiters: `{open}` closed by `{c}`"))
+                    }
                     None => errors.push(format!("unmatched closing `{c}`")),
                 }
             }
@@ -296,7 +298,9 @@ fn check_update_order(w: &[String], errors: &mut Vec<String>) {
 
     if let Some(u) = upsert {
         if u < write {
-            errors.push("UPSERT before SET — ArcadeDB order is UPDATE … SET … UPSERT WHERE …".to_string());
+            errors.push(
+                "UPSERT before SET — ArcadeDB order is UPDATE … SET … UPSERT WHERE …".to_string(),
+            );
         }
         match wher {
             Some(wh) if u < wh => {}
@@ -323,7 +327,8 @@ fn check_update_order(w: &[String], errors: &mut Vec<String>) {
         if let Some(u) = upsert {
             if r < u {
                 errors.push(
-                    "RETURN before UPSERT — ArcadeDB order is … UPSERT RETURN AFTER WHERE …".to_string(),
+                    "RETURN before UPSERT — ArcadeDB order is … UPSERT RETURN AFTER WHERE …"
+                        .to_string(),
                 );
             }
         }
@@ -364,7 +369,8 @@ fn check_insert(w: &[String], errors: &mut Vec<String>) {
 fn check_create_edge(w: &[String], errors: &mut Vec<String>) {
     if w.get(2).map(String::as_str) == Some("TYPE") {
         return;
-    }    let pos = |kw: &str| w.iter().position(|x| x == kw);
+    }
+    let pos = |kw: &str| w.iter().position(|x| x == kw);
     match (pos("FROM"), pos("TO")) {
         (Some(_), Some(_)) => {}
         (None, _) => errors.push(
@@ -387,10 +393,41 @@ fn check_create_edge(w: &[String], errors: &mut Vec<String>) {
 /// parser belong here — an over-broad list rejects working statements.
 fn check_reserved_placeholders(sql: &str, errors: &mut Vec<String>) {
     const RESERVED: &[&str] = &[
-        "AFTER", "BEFORE", "WHERE", "UPSERT", "RETURN", "SET", "UPDATE", "SELECT", "FROM", "AS",
-        "AND", "OR", "NOT", "NULL", "TRUE", "FALSE", "LIKE", "ILIKE", "IN", "CONTAINS",
-        "CONTAINSALL", "CONTAINSANY", "BETWEEN", "IS", "LET", "TRAVERSE",
-        "MATCH", "INSERT", "DELETE", "CREATE", "ORDER", "BY", "GROUP", "ASC", "DESC",
+        "AFTER",
+        "BEFORE",
+        "WHERE",
+        "UPSERT",
+        "RETURN",
+        "SET",
+        "UPDATE",
+        "SELECT",
+        "FROM",
+        "AS",
+        "AND",
+        "OR",
+        "NOT",
+        "NULL",
+        "TRUE",
+        "FALSE",
+        "LIKE",
+        "ILIKE",
+        "IN",
+        "CONTAINS",
+        "CONTAINSALL",
+        "CONTAINSANY",
+        "BETWEEN",
+        "IS",
+        "LET",
+        "TRAVERSE",
+        "MATCH",
+        "INSERT",
+        "DELETE",
+        "CREATE",
+        "ORDER",
+        "BY",
+        "GROUP",
+        "ASC",
+        "DESC",
     ];
     for ph in placeholders(sql) {
         if RESERVED.contains(&ph.to_ascii_uppercase().as_str()) {
@@ -411,7 +448,9 @@ mod tests {
 
     #[test]
     fn accepts_the_update_shapes() {
-        assert!(ok("UPDATE users SET status = :status WHERE user_id = :user_id"));
+        assert!(ok(
+            "UPDATE users SET status = :status WHERE user_id = :user_id"
+        ));
         assert!(ok(
             "UPDATE users SET status = :status, score = :score UPSERT WHERE user_id = :user_id"
         ));
@@ -420,9 +459,13 @@ mod tests {
         ));
         // RETURN BEFORE|AFTER is valid on a plain UPDATE too — the engine
         // returns the (pre/post) image of every row the WHERE matched.
-        assert!(ok("UPDATE users SET status = :status RETURN AFTER WHERE user_id = :user_id"));
+        assert!(ok(
+            "UPDATE users SET status = :status RETURN AFTER WHERE user_id = :user_id"
+        ));
         assert!(ok("SELECT FROM orders WHERE user_id IN :ids"));
-        assert!(ok("SELECT * FROM orders WHERE total > 0 ORDER BY total DESC"));
+        assert!(ok(
+            "SELECT * FROM orders WHERE total > 0 ORDER BY total DESC"
+        ));
     }
 
     #[test]
@@ -462,10 +505,16 @@ mod tests {
     #[test]
     fn return_count_is_a_valid_operator_per_spec() {
         // COUNT is a documented return operator — in fact the default one.
-        assert!(ok("UPDATE users SET status = :s RETURN COUNT WHERE user_id = :c"));
+        assert!(ok(
+            "UPDATE users SET status = :s RETURN COUNT WHERE user_id = :c"
+        ));
         // Full documented order with UPSERT: SET … UPSERT RETURN … WHERE …
-        assert!(ok("UPDATE users SET status = :s UPSERT RETURN COUNT WHERE user_id = :c"));
-        assert!(ok("UPDATE users SET status = :s RETURN BEFORE WHERE user_id = :c"));
+        assert!(ok(
+            "UPDATE users SET status = :s UPSERT RETURN COUNT WHERE user_id = :c"
+        ));
+        assert!(ok(
+            "UPDATE users SET status = :s RETURN BEFORE WHERE user_id = :c"
+        ));
     }
 
     #[test]
@@ -516,9 +565,15 @@ mod tests {
 
     #[test]
     fn rejects_unbalanced_and_unterminated() {
-        assert!(validate("SELECT FROM orders WHERE (user_id = :s").iter().any(|e| e.contains("unclosed")));
-        assert!(validate("SELECT 'oops FROM orders").iter().any(|e| e.contains("unterminated")));
-        assert!(validate("UPDATE t SET a = :a WHERE b = :b))").iter().any(|e| e.contains("unmatched")));
+        assert!(validate("SELECT FROM orders WHERE (user_id = :s")
+            .iter()
+            .any(|e| e.contains("unclosed")));
+        assert!(validate("SELECT 'oops FROM orders")
+            .iter()
+            .any(|e| e.contains("unterminated")));
+        assert!(validate("UPDATE t SET a = :a WHERE b = :b))")
+            .iter()
+            .any(|e| e.contains("unmatched")));
     }
 
     #[test]
@@ -581,7 +636,9 @@ mod tests {
         assert!(ok("CREATE DOCUMENT TYPE users IF NOT EXISTS"));
         assert!(ok("CREATE VERTEX TYPE node_a IF NOT EXISTS"));
         assert!(ok("CREATE PROPERTY users.user_id IF NOT EXISTS LONG"));
-        assert!(ok("CREATE INDEX idx_users_uid IF NOT EXISTS ON users(user_id) UNIQUE"));
+        assert!(ok(
+            "CREATE INDEX idx_users_uid IF NOT EXISTS ON users(user_id) UNIQUE"
+        ));
     }
 
     #[test]
@@ -622,7 +679,10 @@ mod tests {
         assert!(ok(
             "UPDATE t SET note = 'UPSERT WHERE :fake' WHERE id = :id -- trailing UPSERT ( comment"
         ));
-        assert_eq!(placeholders("SELECT '-- :not_a_param' FROM t WHERE a = :a"), vec!["a"]);
+        assert_eq!(
+            placeholders("SELECT '-- :not_a_param' FROM t WHERE a = :a"),
+            vec!["a"]
+        );
     }
 
     #[test]
@@ -632,6 +692,9 @@ mod tests {
             vec!["a", "b", "c"]
         );
         // Casts (`::int`) are not placeholders.
-        assert_eq!(placeholders("SELECT count(*)::int FROM t"), Vec::<String>::new());
+        assert_eq!(
+            placeholders("SELECT count(*)::int FROM t"),
+            Vec::<String>::new()
+        );
     }
 }

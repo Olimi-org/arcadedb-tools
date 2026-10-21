@@ -56,10 +56,7 @@ impl<'de> FromGrpcValue<'de> for Caption {
             Some(Kind::EmbeddedValue(e)) => {
                 let text = arcadedb_protocol::record::get(&e.fields, &[], "text")?;
                 let media_ref = arcadedb_protocol::record::get(&e.fields, &[], "media_ref")?;
-                Ok(Caption {
-                    text,
-                    media_ref,
-                })
+                Ok(Caption { text, media_ref })
             }
             _ => Err(RecordDecodeError::type_mismatch(
                 "embedded record",
@@ -377,10 +374,7 @@ fn article_record() -> GrpcRecord {
                 "caption".to_string(),
                 embedded_v(
                     "caption",
-                    vec![
-                        ("text", str_v("Hello!")),
-                        ("media_ref", str_v("media://1")),
-                    ],
+                    vec![("text", str_v("Hello!")), ("media_ref", str_v("media://1"))],
                 ),
             ),
         ]),
