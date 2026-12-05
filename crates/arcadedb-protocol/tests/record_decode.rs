@@ -1537,7 +1537,7 @@ fn naive_date_decodes_midnight_utc_timestamp() {
     use chrono::NaiveDate;
     use chrono::TimeZone;
 
-    // DATE columns arrive as midnight-UTC TimestampValue (probe-verified).
+    // DATE columns arrive as midnight-UTC TimestampValue.
     let ts = prost_types::Timestamp {
         seconds: 1_751_241_600, // 2025-06-30T00:00:00Z
         nanos: 0,

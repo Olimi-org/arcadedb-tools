@@ -107,6 +107,41 @@ pub fn date_v(d: chrono::NaiveDate) -> GrpcValue {
     timestamp_v(d.and_hms_opt(0, 0, 0).expect("midnight is valid").and_utc())
 }
 
+// ---------------------------------------------------------------------------
+// The 26.10.2 temporal columns: ISO text in `string_value` + `logical_type`
+// tag (see `temporal` for the typed counterparts).
+// ---------------------------------------------------------------------------
+
+fn tagged_text(text: String, logical_type: &str) -> GrpcValue {
+    GrpcValue {
+        kind: Some(Kind::StringValue(text)),
+        logical_type: logical_type.into(),
+    }
+}
+
+/// A zoned datetime value (`ZONED_DATETIME` columns) — ISO text with the
+/// UTC offset; the server keeps the zone id.
+pub fn zoned_datetime_v(dt: chrono::DateTime<chrono::FixedOffset>) -> GrpcValue {
+    tagged_text(dt.to_rfc3339(), "zoned_datetime")
+}
+
+/// A time-of-day value (`LOCAL_TIME` columns) — ISO text without offset.
+pub fn local_time_v(t: chrono::NaiveTime) -> GrpcValue {
+    tagged_text(t.format("%H:%M:%S%.f").to_string(), "local_time")
+}
+
+/// A time-of-day with offset (`OFFSET_TIME` columns) — ISO text with the
+/// UTC offset.
+pub fn offset_time_v(t: crate::temporal::OffsetTime) -> GrpcValue {
+    tagged_text(t.to_string(), "offset_time")
+}
+
+/// A duration value (`DURATION` columns) — ISO-8601 text, months kept
+/// apart from days and seconds.
+pub fn duration_v(d: crate::temporal::IsoDuration) -> GrpcValue {
+    tagged_text(d.to_string(), "duration")
+}
+
 /// An exact-decimal value (`DECIMAL` columns; `decimal` feature). The
 /// unscaled mantissa rides `unscaled` when it fits a signed 64-bit integer,
 /// otherwise big-endian two's-complement in `unscaled_bytes`.
@@ -289,6 +324,30 @@ impl IntoGrpcValue for chrono::DateTime<chrono::Utc> {
 impl IntoGrpcValue for chrono::NaiveDate {
     fn into_value(self) -> GrpcValue {
         date_v(self)
+    }
+}
+
+impl IntoGrpcValue for chrono::DateTime<chrono::FixedOffset> {
+    fn into_value(self) -> GrpcValue {
+        zoned_datetime_v(self)
+    }
+}
+
+impl IntoGrpcValue for chrono::NaiveTime {
+    fn into_value(self) -> GrpcValue {
+        local_time_v(self)
+    }
+}
+
+impl IntoGrpcValue for crate::temporal::OffsetTime {
+    fn into_value(self) -> GrpcValue {
+        offset_time_v(self)
+    }
+}
+
+impl IntoGrpcValue for crate::temporal::IsoDuration {
+    fn into_value(self) -> GrpcValue {
+        duration_v(self)
     }
 }
 

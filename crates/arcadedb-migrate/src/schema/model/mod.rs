@@ -12,7 +12,7 @@
 //!
 //! - [`type_def::Type::clause`] — create-time-only type clauses (`BUCKETS`,
 //!   `PAGESIZE`, `UNIDIRECTIONAL`, ...) that ArcadeDB refuses to ALTER
-//!   (verified: `ALTER TYPE t BUCKETS 4` is a syntax error).
+//!   (`ALTER TYPE t BUCKETS 4` is a syntax error).
 //! - [`index::Index::metadata`] — the `METADATA { ... }` JSON body (not
 //!   exposed by `schema:types`).
 //!

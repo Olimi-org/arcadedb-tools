@@ -72,12 +72,14 @@ pub mod proto {
 }
 
 mod client;
+mod compat;
 mod decode;
 mod encode;
 pub mod error;
 mod filter;
 pub mod options;
 pub mod record;
+pub mod temporal;
 
 // Domain facades: capability groups off the root client. The canonical
 // spelling is the module path; the `ArcadeDbClient::admin`/`scan`/`batch`
@@ -88,8 +90,10 @@ pub use batch::{Batch, ScriptBuffer};
 #[cfg(feature = "cache")]
 pub mod cache;
 pub mod scan;
+pub mod search;
 pub mod stream;
 pub mod testutil;
+pub mod ts;
 
 pub use arcadedb_record_macros::{sql, RecordDecode, RecordEncode};
 pub use client::{
@@ -97,7 +101,10 @@ pub use client::{
     Transaction, TxCommands,
 };
 pub use decode::{grpc_record_to_json, grpc_value_to_json, json_to_grpc_value};
-pub use encode::{rec, IntoGrpcValue, Params, SetClause};
+pub use encode::{
+    duration_v, local_time_v, offset_time_v, rec, zoned_datetime_v, IntoGrpcValue, Params,
+    SetClause,
+};
 pub use filter::FilterClause;
 pub use options::ClientOptions;
 pub use stream::StreamOptions;
@@ -116,6 +123,7 @@ pub mod __private {
         str_v, timestamp_v,
     };
 }
+pub use compat::MIN_SERVER_VERSION;
 pub use error::{ArcadeDbError, Result};
 /// The protobuf well-known `Timestamp` — the wire shape for date/datetime
 /// values (`Kind::TimestampValue`), re-exported for `RecordEncode` DTOs.
@@ -128,6 +136,7 @@ pub use record::{
     changed_param_map, from_map_via_value, props_diff, DecodeFromMap, FromGrpcValue, Link,
     RecordDecodeError, ToGrpcRecord,
 };
+pub use temporal::{IsoDuration, OffsetTime};
 
 /// The `ahash` crate, re-exported for the `ahash` feature — so callers can
 /// name the map type the crate's conversions accept

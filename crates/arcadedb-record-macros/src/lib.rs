@@ -1978,6 +1978,9 @@ fn encode_field_value_move(ty: &Type, expr: &TokenStream2, crate_path: &syn::Pat
     let Some(seg) = tp.path.segments.last() else {
         return encode_field_value(ty, expr, crate_path).unwrap_or_else(|e| e.to_compile_error());
     };
+    if let Some(arm) = temporal_encode_arm(ty, expr, crate_path, false) {
+        return arm;
+    }
     match seg.ident.to_string().as_str() {
         "String" => quote! { #crate_path::__private::str_v(#expr) },
         "char" => quote! { #crate_path::__private::str_v((#expr).to_string()) },
@@ -2506,11 +2509,52 @@ fn encode_field_value(
     expr: &TokenStream2,
     crate_path: &syn::Path,
 ) -> syn::Result<TokenStream2> {
+    if let Some(arm) = temporal_encode_arm(ty, expr, crate_path, true) {
+        return Ok(arm);
+    }
     match classify(ty)? {
         Classification::Known(db) => Ok(value_from_db(&db, expr, crate_path)),
         Classification::Foreign => Ok(quote! {
             <#ty as #crate_path::record::ToGrpcRecord>::to_grpc_value(#expr)
         }),
+    }
+}
+
+/// The 26.10.2 temporal column types (`ZONED_DATETIME`, `OFFSET_TIME`,
+/// `LOCAL_TIME`, `DURATION`), which encode through the protocol crate's
+/// constructors instead of the `ToGrpcRecord` fallback. `owned` selects the
+/// expression shape: the constructors take values, so the borrowing path
+/// clones.
+fn temporal_encode_arm(
+    ty: &Type,
+    expr: &TokenStream2,
+    crate_path: &syn::Path,
+    clone: bool,
+) -> Option<TokenStream2> {
+    let Type::Path(tp) = ty else {
+        return None;
+    };
+    let seg = tp.path.segments.last()?;
+    let value = if clone {
+        quote! { (#expr).clone() }
+    } else {
+        quote! { #expr }
+    };
+    match seg.ident.to_string().as_str() {
+        "DateTime" => {
+            let inner = container_inner(ty, seg, "DateTime").ok()?;
+            let Type::Path(p) = &inner else {
+                return None;
+            };
+            if !p.path.is_ident("FixedOffset") {
+                return None; // DateTime<Utc> keeps its timestamp mapping
+            }
+            Some(quote! { #crate_path::zoned_datetime_v(#value) })
+        }
+        "NaiveTime" => Some(quote! { #crate_path::local_time_v(#value) }),
+        "OffsetTime" => Some(quote! { #crate_path::offset_time_v(#value) }),
+        "IsoDuration" => Some(quote! { #crate_path::duration_v(#value) }),
+        _ => None,
     }
 }
 

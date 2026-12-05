@@ -5,6 +5,11 @@ use super::*;
 
 impl ArcadeDbClient {
     /// Execute a SQL query and return the result records with server-side timing.
+    ///
+    /// The unary RPC materializes the whole result set server-side, bounded
+    /// by `server.grpcQueryMaxResultRows` (default 100000); a larger result
+    /// fails with `RESOURCE_EXHAUSTED` instead of truncating. Use
+    /// [`stream_query`](Self::stream_query) for bigger sets.
     pub async fn query(&self, database: &str, query: &str) -> Result<QueryResult> {
         let req = tonic::Request::new(ExecuteQueryRequest {
             database: database.into(),
@@ -140,6 +145,38 @@ impl ArcadeDbClient {
             }
             None => Ok(None),
         }
+    }
+
+    /// Typed fetch of many records by rid in one round trip, the batch sibling
+    /// of [`lookup`](Self::lookup). Builds one `SELECT FROM #12:3, #12:4, …`
+    /// and decodes every returned row.
+    ///
+    /// Rows come back in result-set order, not request order; a missing rid is
+    /// omitted (the same contract as `WHERE @rid IN […]`). Prefer this over a
+    /// `lookup` loop when the caller holds several rids (a lesson's flow items,
+    /// a content page, an edge's endpoints).
+    pub async fn lookup_many<T>(&self, database: &str, rids: &[crate::Link]) -> Result<Vec<T>>
+    where
+        T: for<'r> TryFrom<&'r GrpcRecord, Error = crate::record::RecordDecodeError>,
+    {
+        if rids.is_empty() {
+            return Ok(Vec::new());
+        }
+        // Build the rid list into one buffer via `Display`, which formats a
+        // rid without allocating.
+        use std::fmt::Write as _;
+        let mut query = String::from("SELECT FROM ");
+        for (i, rid) in rids.iter().enumerate() {
+            if i > 0 {
+                query.push_str(", ");
+            }
+            write!(&mut query, "{rid}").expect("writing to a String cannot fail");
+        }
+        let res = self.query(database, &query).await?;
+        res.rows_all::<T>().map_err(|e| ArcadeDbError::Decode {
+            what: format!("lookup_many of {} rids", rids.len()),
+            source: e,
+        })
     }
 
     // ------------------------------------------------------------------

@@ -8,10 +8,10 @@
 //! - `GET`/`SET`/`GETDEL`/`EXISTS`/`INCR` work; results ride the first
 //!   result row's `value` property (scalar, or a per-command array for
 //!   newline-separated batches).
-//! - `SET … EX` is **accepted but silently ignored** — expiry is enforced
-//!   client-side through an in-band envelope and readers delete expired
-//!   entries on sight (upstream ArcadeData/arcadedb#6884).
-//! - `DEL`, `TTL`, `MSET`, `MGET` are **unsupported** — deletion goes
+//! - `SET … EX` is accepted but silently ignored: expiry is enforced
+//!   client-side through an in-band envelope, and readers delete expired
+//!   entries on sight.
+//! - `DEL`, `TTL`, `MSET`, `MGET` are unsupported: deletion goes
 //!   through `GETDEL`, multi-key reads through the newline batch.
 //! - The Redis-QL tokenizer splits on whitespace: an unencoded
 //!   `SET k hello world` stores only `hello`. Values are therefore
@@ -329,11 +329,9 @@ impl Cache {
     }
 }
 
-/// The SET command for a (key, encoded value, ttl) — the single place the
-/// TTL policy lives. `EX` is accepted-but-ignored by the server, so ttl
-/// rides the [envelope](Envelope) instead. When upstream honors `EX`:
-/// append it here, drop the envelope from `store`, and let the self-heal
-/// path retire old-format keys on first read.
+/// The SET command for a (key, encoded value, ttl), the single place the
+/// TTL policy lives. The server accepts `EX` but ignores it, so the ttl
+/// rides the [envelope](Envelope) instead.
 fn set_command(key: &str, encoded: &str, _ttl: Option<Duration>) -> String {
     format!("SET {key} {encoded}")
 }
@@ -510,9 +508,8 @@ mod tests {
     }
 
     #[test]
-    fn set_command_omits_ex_today() {
-        // The #6884 flip point: when upstream honors EX, this assertion is
-        // the reminder that set_command (and the envelope) change together.
+    fn set_command_omits_ex() {
+        // `EX` is accepted but ignored, so the TTL never rides the wire.
         assert_eq!(
             set_command("k", "deadbeef", Some(Duration::from_secs(60))),
             "SET k deadbeef"

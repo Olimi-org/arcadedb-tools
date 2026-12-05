@@ -27,7 +27,7 @@ impl ArcadeDbClient {
             .clone()
             .execute_command(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("execute command", command, e))?
+            .map_err(|e| map_write_error("execute command", command, e))?
             .into_inner();
 
         if !resp.success {
@@ -44,9 +44,23 @@ impl ArcadeDbClient {
     /// Execute a SQL command (DDL, INSERT, UPDATE, DELETE).
     ///
     /// Returns the server response including affected records and write stats.
+    /// A command with `RETURN ...` rows is bounded by
+    /// `server.grpcQueryMaxResultRows` (default 100000) like the unary query
+    /// RPC — a larger result fails with `RESOURCE_EXHAUSTED`.
     pub async fn execute(&self, database: &str, command: &str) -> Result<ExecuteCommandResponse> {
         self.execute_with_values(database, command, std::collections::HashMap::new())
             .await
+    }
+
+    /// Execute one idempotent DDL statement and report whether it changed
+    /// anything. `IF NOT EXISTS` / `IF EXISTS` DDL on a 26.10.1+ server
+    /// answers one result row (`created` / `dropped`), so a statement whose
+    /// object was already there reports `false` instead of `true`. DDL
+    /// without those flags — and any server predating the result rows —
+    /// always reports `true`.
+    pub async fn execute_ddl_changed(&self, database: &str, statement: &str) -> Result<bool> {
+        let resp = self.execute(database, statement).await?;
+        Ok(Self::ddl_changed_of(&resp))
     }
 
     /// [`execute`](Self::execute) with bound `:name` parameters — the
@@ -78,7 +92,7 @@ impl ArcadeDbClient {
             .clone()
             .execute_command(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("execute command", command, e))?
+            .map_err(|e| map_write_error("execute command", command, e))?
             .into_inner();
 
         if !resp.success {
@@ -90,6 +104,23 @@ impl ArcadeDbClient {
         }
 
         Ok(resp)
+    }
+
+    /// See [`ArcadeDbClient::execute_ddl_changed`](ArcadeDbClient::execute_ddl_changed).
+    pub(crate) fn ddl_changed_of(resp: &ExecuteCommandResponse) -> bool {
+        for record in &resp.records {
+            for (key, value) in &record.properties {
+                if key != "created" && key != "dropped" {
+                    continue;
+                }
+                if let Some(crate::proto::com::arcadedb::grpc::grpc_value::Kind::BoolValue(b)) =
+                    &value.kind
+                {
+                    return *b;
+                }
+            }
+        }
+        true
     }
 
     /// Execute a Cypher read query (MATCH + RETURN, etc.).
@@ -131,5 +162,52 @@ impl ArcadeDbClient {
         command: &str,
     ) -> Result<ExecuteCommandResponse> {
         self.execute_language(database, "opencypher", command).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::proto::com::arcadedb::grpc::grpc_value::Kind;
+    use crate::GrpcRecord;
+
+    fn response_with(flag: &str, value: bool) -> ExecuteCommandResponse {
+        ExecuteCommandResponse {
+            records: vec![GrpcRecord {
+                rid: String::new(),
+                r#type: String::new(),
+                properties: [(
+                    flag.to_string(),
+                    crate::GrpcValue {
+                        kind: Some(Kind::BoolValue(value)),
+                        logical_type: String::new(),
+                    },
+                )]
+                .into_iter()
+                .collect(),
+            }],
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn ddl_changed_reads_the_result_row() {
+        assert!(ArcadeDbClient::ddl_changed_of(&response_with(
+            "created", true
+        )));
+        assert!(!ArcadeDbClient::ddl_changed_of(&response_with(
+            "created", false
+        )));
+        assert!(ArcadeDbClient::ddl_changed_of(&response_with(
+            "dropped", true
+        )));
+        assert!(!ArcadeDbClient::ddl_changed_of(&response_with(
+            "dropped", false
+        )));
+        // No result rows (DDL without the flags, or an older server):
+        // assume it changed something.
+        assert!(ArcadeDbClient::ddl_changed_of(
+            &ExecuteCommandResponse::default()
+        ));
     }
 }

@@ -295,6 +295,7 @@ impl Migrator {
             no_op: false,
             checksum: cs,
             applied_statements: rollout.diff.clone(),
+            no_op_statements: vec![],
             warnings: Vec::new(),
             applied_overrides,
             applied_seeds: vec![],

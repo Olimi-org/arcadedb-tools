@@ -2,7 +2,7 @@
 //!
 //! Server and database lifecycle calls (ping, databases, server info).
 
-use crate::client::{map_rpc_error, ArcadeDbClient};
+use crate::client::{map_rpc_error, map_write_error, ArcadeDbClient};
 use crate::error::Result;
 use crate::proto::com::arcadedb::grpc::{
     CreateDatabaseRequest, DropDatabaseRequest, ExistsDatabaseRequest, GetDatabaseInfoRequest,
@@ -45,9 +45,13 @@ impl Admin {
                 credentials: Some(self.client.creds()),
                 name: name.into(),
                 r#type: db_type.into(),
+                // if_not_exists = false: the server fails a taken name with
+                // AlreadyExists. Idempotent callers check `exists_database`
+                // first (open_or_create does).
+                if_not_exists: false,
             })
             .await
-            .map_err(|e| map_rpc_error("create database", name, e))?;
+            .map_err(|e| map_write_error("create database", name, e))?;
         tracing::info!(db = %name, "database created");
         Ok(())
     }
@@ -59,9 +63,12 @@ impl Admin {
             .drop_database(DropDatabaseRequest {
                 credentials: Some(self.client.creds()),
                 name: name.into(),
+                // if_exists = false: the server fails a missing name with
+                // NotFound.
+                if_exists: false,
             })
             .await
-            .map_err(|e| map_rpc_error("drop database", name, e))?;
+            .map_err(|e| map_write_error("drop database", name, e))?;
         tracing::info!(db = %name, "database dropped");
         Ok(())
     }

@@ -21,6 +21,32 @@ impl ArcadeDbClient {
         database: &str,
         isolation: TransactionIsolation,
     ) -> Result<String> {
+        Ok(self
+            .begin_transaction_resp(database, isolation)
+            .await?
+            .transaction_id)
+    }
+
+    /// The begin RPC, shared by [`begin_transaction`](Self::begin_transaction)
+    /// and [`transaction`](Self::transaction) so both validate identically.
+    async fn begin_transaction_resp(
+        &self,
+        database: &str,
+        isolation: TransactionIsolation,
+    ) -> Result<BeginTransactionResponse> {
+        // The engine refuses SERIALIZABLE with INVALID_ARGUMENT (it never
+        // existed; before 26.11 the server silently ran a weaker level). The
+        // supported levels are READ_COMMITTED and REPEATABLE_READ;
+        // READ_UNCOMMITTED runs as READ_COMMITTED.
+        if isolation == TransactionIsolation::Serializable {
+            return Err(ArcadeDbError::InvalidInput {
+                message: "begin_transaction: SERIALIZABLE is not supported — the server \
+                          runs transactions at READ_COMMITTED or REPEATABLE_READ only \
+                          (READ_UNCOMMITTED runs as READ_COMMITTED)"
+                    .into(),
+            });
+        }
+
         let req = tonic::Request::new(BeginTransactionRequest {
             database: database.into(),
             credentials: Some(self.auth.creds.clone()),
@@ -32,11 +58,11 @@ impl ArcadeDbClient {
             .clone()
             .begin_transaction(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("begin transaction", "", e))?
+            .map_err(|e| map_write_error("begin transaction", "", e))?
             .into_inner();
 
         tracing::info!(tx = %resp.transaction_id, "transaction begun");
-        Ok(resp.transaction_id)
+        Ok(resp)
     }
 
     /// Execute a command inside an explicitly-begun transaction.
@@ -69,7 +95,7 @@ impl ArcadeDbClient {
             .clone()
             .execute_command(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("execute command (in tx)", command, e))?
+            .map_err(|e| map_write_error("execute command (in tx)", command, e))?
             .into_inner();
 
         if !resp.success {
@@ -136,7 +162,7 @@ impl ArcadeDbClient {
             .clone()
             .commit_transaction(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("commit transaction", transaction_id, e))?
+            .map_err(|e| map_write_error("commit transaction", transaction_id, e))?
             .into_inner();
 
         tracing::info!(tx = %transaction_id, ok = resp.success, committed = resp.committed, "transaction committed");
@@ -144,6 +170,23 @@ impl ArcadeDbClient {
             return Err(ArcadeDbError::CommandFailed {
                 operation: "commit transaction".into(),
                 message: resp.message,
+                affected: None,
+            });
+        }
+        if !resp.committed {
+            // The transaction no longer exists server-side: the idle/age
+            // reaper (`grpc.tx.maxIdleMs`/`maxAgeMs`), a terminated streaming
+            // load, or a fenced database. Its writes are not durable.
+            let message = if resp.message.is_empty() {
+                "transaction rolled back server-side before commit (idle-expired, \
+                 terminated, or fenced); its writes are not durable"
+                    .into()
+            } else {
+                resp.message
+            };
+            return Err(ArcadeDbError::CommandFailed {
+                operation: "commit transaction".into(),
+                message,
                 affected: None,
             });
         }
@@ -166,7 +209,7 @@ impl ArcadeDbClient {
             .clone()
             .rollback_transaction(self.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("rollback transaction", transaction_id, e))?
+            .map_err(|e| map_write_error("rollback transaction", transaction_id, e))?
             .into_inner();
 
         tracing::info!(tx = %transaction_id, ok = resp.success, rolled_back = resp.rolled_back, "transaction rolled back");
@@ -193,11 +236,17 @@ impl ArcadeDbClient {
         database: &str,
         isolation: TransactionIsolation,
     ) -> Result<Transaction<'_>> {
-        let id = self.begin_transaction(database, isolation).await?;
+        let resp = self.begin_transaction_resp(database, isolation).await?;
+        // proto 0 (= READ_UNCOMMITTED) means the server predates
+        // `effective_isolation`; no current server reports it.
+        let effective_isolation = TransactionIsolation::try_from(resp.effective_isolation)
+            .ok()
+            .filter(|level| *level != TransactionIsolation::ReadUncommitted);
         Ok(Transaction {
             client: self,
             database: database.into(),
-            id,
+            id: resp.transaction_id,
+            effective_isolation,
             finished: false,
         })
     }
@@ -324,7 +373,7 @@ impl TxCommands {
             .clone()
             .execute_command(self.client.add_auth_headers(req))
             .await
-            .map_err(|e| map_rpc_error("execute command (in tx)", command, e))?
+            .map_err(|e| map_write_error("execute command (in tx)", command, e))?
             .into_inner();
         if !resp.success {
             return Err(command_failed(
@@ -341,6 +390,46 @@ impl TxCommands {
         self.client
             .query_in_transaction(&self.database, query, &self.tx_id)
             .await
+    }
+
+    /// Run a parameterized SQL read in the current transaction attempt, with
+    /// bound parameters. Returns a [`QueryResult`], so the typed
+    /// [`first`](crate::QueryResult::first) / [`rows`](crate::QueryResult::rows)
+    /// / [`rows_all`](crate::QueryResult::rows_all) decoders apply — the
+    /// in-transaction counterpart of
+    /// [`query_with_values`](crate::ArcadeDbClient::query_with_values).
+    pub async fn query_with_values(
+        &self,
+        query: &str,
+        parameters: impl Into<crate::encode::Params>,
+    ) -> Result<QueryResult> {
+        let parameters = parameters.into();
+        let req = tonic::Request::new(ExecuteQueryRequest {
+            database: self.database.clone(),
+            query: query.into(),
+            parameters: parameters.0,
+            credentials: Some(self.client.creds()),
+            language: "sql".into(),
+            transaction: Some(TransactionContext {
+                transaction_id: self.tx_id.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        });
+        let resp = self
+            .client
+            .data
+            .clone()
+            .execute_query(self.client.add_auth_headers(req))
+            .await
+            .map_err(|e| map_rpc_error("query (in tx)", query, e))?
+            .into_inner();
+        let mut records = Vec::with_capacity(resp.results.iter().map(|qr| qr.records.len()).sum());
+        records.extend(resp.results.into_iter().flat_map(|qr| qr.records));
+        Ok(QueryResult {
+            records,
+            execution_time_ms: resp.execution_time_ms,
+        })
     }
 }
 
@@ -368,6 +457,7 @@ pub struct Transaction<'a> {
     client: &'a ArcadeDbClient,
     database: String,
     id: String,
+    effective_isolation: Option<TransactionIsolation>,
     finished: bool,
 }
 
@@ -375,6 +465,13 @@ impl Transaction<'_> {
     /// The server-assigned transaction id.
     pub fn id(&self) -> &str {
         &self.id
+    }
+
+    /// The isolation level the transaction really runs at (`None` when the
+    /// server predates `effective_isolation`). `READ_UNCOMMITTED` never
+    /// appears — the engine runs it as `READ_COMMITTED`.
+    pub fn effective_isolation(&self) -> Option<TransactionIsolation> {
+        self.effective_isolation
     }
 
     /// Run a command inside the transaction.

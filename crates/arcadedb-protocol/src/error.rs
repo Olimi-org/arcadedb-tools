@@ -110,28 +110,127 @@ pub enum ArcadeDbError {
         /// What was rejected and why.
         message: String,
     },
+
+    /// The connected server is older than the requested minimum release
+    /// ([`ClientOptions::min_server_version`](crate::ClientOptions::min_server_version)).
+    /// The year+month line is the floor; patch releases of the same line pass.
+    #[error("server version {server} is older than the required minimum {min}")]
+    ServerTooOld {
+        /// The version string the server reported (`GetServerInfo`).
+        server: String,
+        /// The requested floor.
+        min: String,
+    },
+
+    /// The server answered `UNAVAILABLE`: the database cannot serve right
+    /// now (closed, held by a restore, being dropped). The
+    /// `arcadedb-exception-class` trailer on the source status names the
+    /// cause; retry only after it clears.
+    #[error("{operation} unavailable: {status} (in: {detail})")]
+    Unavailable {
+        /// What the client was doing.
+        operation: String,
+        /// The operation's subject.
+        detail: String,
+        /// The underlying gRPC status (code, message, metadata).
+        #[source]
+        status: tonic::Status,
+    },
+
+    /// The server answered `ABORTED`: the query admission gate refused the
+    /// request (`arcadedb.queryMaxConcurrent`, queue timeout). Retryable.
+    #[error("{operation} refused, server busy: {status} (in: {detail})")]
+    Busy {
+        /// What the client was doing.
+        operation: String,
+        /// The operation's subject.
+        detail: String,
+        /// The underlying gRPC status (code, message, metadata).
+        #[source]
+        status: tonic::Status,
+    },
+
+    /// The server answered `CANCELLED`: server-side work was terminated
+    /// (`terminate query`, the client dropped the call, its deadline expired
+    /// mid-call). Not retryable; transaction writes of the call are rolled
+    /// back server-side.
+    #[error("{operation} terminated server-side: {status} (in: {detail})")]
+    Cancelled {
+        /// What the client was doing.
+        operation: String,
+        /// The operation's subject.
+        detail: String,
+        /// The underlying gRPC status (code, message, metadata).
+        #[source]
+        status: tonic::Status,
+    },
+
+    /// A write whose answer was lost: the connection failed with a bare
+    /// `UNAVAILABLE` (no `arcadedb-exception-class` trailer) or the request
+    /// deadline expired after the send. The server may have applied the
+    /// write — reconcile (read back, re-check) instead of retrying.
+    #[error("{operation} may have been applied; the connection failed before an answer: {status} (in: {detail})")]
+    WriteOutcomeUnknown {
+        /// What the client was doing.
+        operation: String,
+        /// The operation's subject.
+        detail: String,
+        /// The underlying gRPC status (code, message, metadata).
+        #[source]
+        status: tonic::Status,
+    },
 }
 
 impl ArcadeDbError {
     /// The gRPC status code, when this error carries a [`tonic::Status`]
-    /// (only [`Rpc`](ArcadeDbError::Rpc) does). Useful for retry/fail-fast
-    /// branching without matching the variant structure.
+    /// (the transport-level variants do: [`Rpc`](ArcadeDbError::Rpc),
+    /// [`Unavailable`](ArcadeDbError::Unavailable),
+    /// [`Busy`](ArcadeDbError::Busy),
+    /// [`Cancelled`](ArcadeDbError::Cancelled),
+    /// [`WriteOutcomeUnknown`](ArcadeDbError::WriteOutcomeUnknown)). Useful
+    /// for retry/fail-fast branching without matching the variant structure.
     pub fn code(&self) -> Option<tonic::Code> {
         match self {
-            ArcadeDbError::Rpc { status, .. } => Some(status.code()),
+            ArcadeDbError::Rpc { status, .. }
+            | ArcadeDbError::Unavailable { status, .. }
+            | ArcadeDbError::Busy { status, .. }
+            | ArcadeDbError::Cancelled { status, .. }
+            | ArcadeDbError::WriteOutcomeUnknown { status, .. } => Some(status.code()),
             _ => None,
         }
     }
 
     /// The server's own error message, when there is one
-    /// ([`ArcadeDbError::Rpc`], [`ArcadeDbError::CommandFailed`], and
-    /// [`ArcadeDbError::AlreadyExists`] carry it).
+    /// ([`ArcadeDbError::Rpc`], [`ArcadeDbError::CommandFailed`],
+    /// [`ArcadeDbError::AlreadyExists`], and the transport-level variants
+    /// carry it).
     pub fn server_message(&self) -> Option<&str> {
         match self {
-            ArcadeDbError::Rpc { status, .. } => Some(status.message()),
+            ArcadeDbError::Rpc { status, .. }
+            | ArcadeDbError::Unavailable { status, .. }
+            | ArcadeDbError::Busy { status, .. }
+            | ArcadeDbError::Cancelled { status, .. }
+            | ArcadeDbError::WriteOutcomeUnknown { status, .. } => Some(status.message()),
             ArcadeDbError::CommandFailed { message, .. } => Some(message),
             ArcadeDbError::AlreadyExists { message, .. } => Some(message),
             _ => None,
+        }
+    }
+}
+
+impl From<RecordDecodeError> for ArcadeDbError {
+    /// Lift a record-decode failure into the crate error.
+    ///
+    /// The [`QueryResult`](crate::QueryResult) decoders
+    /// ([`first`](crate::QueryResult::first), [`rows`](crate::QueryResult::rows),
+    /// [`rows_all`](crate::QueryResult::rows_all)) yield `RecordDecodeError`
+    /// directly, while the client `fetch_*` / `one` helpers already wrap decode
+    /// in [`ArcadeDbError::Decode`]. This conversion lets both compose under a
+    /// plain `?` without a hand-written map at every call site.
+    fn from(source: RecordDecodeError) -> Self {
+        ArcadeDbError::Decode {
+            what: "record".into(),
+            source,
         }
     }
 }

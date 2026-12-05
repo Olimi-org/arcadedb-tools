@@ -5,6 +5,74 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### arcadedb-protocol 0.5.0
+
+#### Added
+
+- The vendored proto is now the canonical engine contract
+  (`ArcadeData/arcadedb-drivers` v0.4.0, server 26.11.1) instead of a
+  hand-curated subset. Existing message shapes stay byte-compatible; the
+  contract adds the 26.10/26.11 RPCs (vector / hybrid / full-text search,
+  time series, graph batch load, extended admin) and new optional fields
+  (`effective_isolation`, `leader_address`, `if_not_exists`/`if_exists`,
+  database `created`/`dropped`). Compatibility is declared in
+  `[package.metadata.arcadedb]` and `MIN_SERVER_VERSION`.
+- `ClientOptions::min_server_version` — a `GetServerInfo` round trip after
+  connect, failing with `ArcadeDbError::ServerTooOld` below the floor
+  (year+month compared; patch releases pass). Off by default.
+- Typed status variants for the 26.10.2/26.11.1 semantics, alongside `Rpc`:
+  `Unavailable` (database closed/restoring/dropping), `Busy` (admission-gate
+  `ABORTED`, retryable), `Cancelled` (terminated server-side), and
+  `WriteOutcomeUnknown` (a write that may have applied after a bare
+  `UNAVAILABLE` or deadline expiry — reconcile, don't retry). Write paths
+  apply the new rule; reads keep the existing funnel.
+- `Transaction::effective_isolation` — the level the server actually runs
+  (`None` on older servers; `READ_UNCOMMITTED` runs as `READ_COMMITTED`).
+- `client.search()` — `vector` (dense and sparse, with `ef_search` /
+  SQL-`filter` options), `hybrid` (RRF/DBSF/LINEAR fusion, per-leg weights,
+  graph expansion leg), and `full_text` (named index or type properties).
+  Transaction-aware; hits decode via `SearchHit::decode::<T>()`.
+- `client.ts()` — `write` (empty-tag check, `undeclared_keys` /
+  `unreadable_values` drop report), `write_stream`, `query` (bounds,
+  projection, tag filters, per-minute `aggregate` buckets, `truncated` flag),
+  and `latest`. Module docs state the non-transactional append semantics.
+- The 26.10.2 temporal types encode and decode typed: `ZONED_DATETIME` ↔
+  `chrono::DateTime<chrono::FixedOffset>`, `LOCAL_TIME` ↔ `chrono::NaiveTime`,
+  `OFFSET_TIME` ↔ `OffsetTime`, `DURATION` ↔ `IsoDuration` (openCypher
+  months/days/seconds). `zoned_datetime_v` / `local_time_v` / `offset_time_v`
+  / `duration_v` are exported for hand-built values.
+- `execute_ddl_changed` — runs one `IF NOT EXISTS` / `IF EXISTS` DDL
+  statement and reads the `created` / `dropped` result row.
+  `Batch::apply_ddl` counts only statements that changed anything.
+
+#### Changed
+
+- `begin_transaction` rejects `TransactionIsolation::Serializable` up front
+  (26.11+ servers refuse it with `INVALID_ARGUMENT`); `InvalidInput` names
+  the supported levels.
+- `commit_transaction` fails with `CommandFailed` when the server answers
+  `success = true, committed = false` (rolled back server-side); its writes
+  are not durable. Previously only logged.
+- Doc-comments on `query`/`execute` state the unary row ceiling
+  (`server.grpcQueryMaxResultRows`, default 100000; larger results fail with
+  `RESOURCE_EXHAUSTED` on 26.10.2+) and point at `stream_query`.
+
+### arcadedb-migrate 0.3.0
+
+#### Changed
+
+- `arcadedb-protocol` requirement bumped to 0.5.
+
+### arcadedb-record-macros 0.3.0
+
+#### Added
+
+- `RecordEncode` derives map the temporal column types
+  (`chrono::NaiveTime`, `OffsetTime` / `IsoDuration`, `DateTime<FixedOffset>`)
+  onto their tagged ISO-text wire values.
+
 ## [0.4.0] — 2026-10-21
 
 ### arcadedb-protocol

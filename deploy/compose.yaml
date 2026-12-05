@@ -1,0 +1,35 @@
+# Ephemeral test instance for arcadedb-tools' integration suites: tmpfs data
+# dir (lost on restart), gRPC plugin enabled, wget healthcheck. Host ports
+# 29480/29551 sit clear of the shared instance (2480/50051), its test twin
+# (2481/50052), and other services.
+name: arcadedb-tools
+
+services:
+  arcadedb-test:
+    image: docker.io/arcadedata/arcadedb:26.11.1
+    container_name: instance-arcadedb-tools-test
+    profiles: ["db-test"]
+    restart: always
+    user: root
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://localhost:2480/api/v1/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    ports:
+      - "29480:2480" # HTTP API (health, Studio)
+      - "29551:50051" # gRPC
+    cpus: 4.0
+    mem_limit: 2g
+    environment:
+      JAVA_OPTS: >-
+        -Darcadedb.server.rootPassword=password
+        -Darcadedb.server.plugins=gRPC:com.arcadedb.server.grpc.GrpcServerPlugin
+        -Darcadedb.profile=low-ram
+        -Darcadedb.maxPageRAM=128
+      ARCADEDB_OPTS_MEMORY: >-
+        -XX:InitialRAMPercentage=30.0
+        -XX:MaxRAMPercentage=60.0
+    tmpfs:
+      - /home/arcadedb/databases:rw,noexec,nosuid,size=512m

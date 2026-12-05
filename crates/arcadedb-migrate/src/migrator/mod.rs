@@ -187,6 +187,7 @@ impl Migrator {
                 no_op: true,
                 checksum: plan.checksum,
                 applied_statements: vec![],
+                no_op_statements: vec![],
                 warnings: plan.warnings,
                 applied_overrides: vec![],
                 applied_seeds: vec![],
@@ -223,6 +224,7 @@ impl Migrator {
                 no_op: false,
                 checksum: plan.checksum,
                 applied_statements: vec![],
+                no_op_statements: vec![],
                 warnings: plan.warnings,
                 applied_overrides: plan
                     .pending_overrides
@@ -300,6 +302,7 @@ impl Migrator {
             diff_statements(&desired, &post, snap.as_ref(), drop_strategy, &owned)?;
         let mut warnings = plan.warnings;
         warnings.extend(diff_warnings);
+        let mut no_op_statements = Vec::new();
 
         if !diff_stmts.is_empty() {
             // CREATE TIMESERIES TYPE cannot ride the sqlscript batch: the
@@ -314,13 +317,20 @@ impl Migrator {
                     .starts_with("CREATE TIMESERIES")
             });
             for stmt in &ts_ddl {
-                self.client
-                    .execute(&self.db, stmt)
+                // CREATE TIMESERIES TYPE carries no IF NOT EXISTS here (the
+                // diff only emits it when the type is absent), so the result
+                // row is normally absent and this reports changed.
+                let changed = self
+                    .client
+                    .execute_ddl_changed(&self.db, stmt)
                     .await
                     .map_err(|e| MigrateError::Server {
                         context: format!("diff phase failed on `{stmt}`"),
                         source: e,
                     })?;
+                if !changed {
+                    no_op_statements.push(stmt.clone());
+                }
             }
             if !batched.is_empty() {
                 let batch = render_batch(&batched);
@@ -354,6 +364,7 @@ impl Migrator {
             no_op: false,
             checksum: plan.checksum,
             applied_statements: diff_stmts,
+            no_op_statements,
             warnings,
             applied_overrides,
             applied_seeds: vec![],

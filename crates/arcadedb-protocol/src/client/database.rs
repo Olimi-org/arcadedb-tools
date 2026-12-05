@@ -142,6 +142,16 @@ impl DatabaseClient {
         self.client.lookup(&self.database, rid).await
     }
 
+    /// Typed batch fetch by rid in one round trip (bound database), the batch
+    /// sibling of [`lookup`](Self::lookup). Rows come back in result-set order;
+    /// missing rids are absent.
+    pub async fn lookup_many<T>(&self, rids: &[crate::Link]) -> Result<Vec<T>>
+    where
+        T: for<'r> TryFrom<&'r GrpcRecord, Error = crate::record::RecordDecodeError>,
+    {
+        self.client.lookup_many(&self.database, rids).await
+    }
+
     /// Create a record from `(property, value)` pairs; returns the new rid.
     pub async fn create_record(
         &self,

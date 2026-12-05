@@ -846,7 +846,7 @@ fn temporal_values_encode_as_utc_timestamps() {
     };
     assert_eq!(ts.seconds, dt.timestamp());
 
-    // DATE columns: midnight-UTC on the wire (probe-verified shape).
+    // DATE columns: midnight-UTC on the wire.
     let d = chrono::NaiveDate::from_ymd_opt(2025, 6, 30).unwrap();
     let Some(Kind::TimestampValue(ts)) = date_v(d).kind else {
         panic!("expected timestamp");

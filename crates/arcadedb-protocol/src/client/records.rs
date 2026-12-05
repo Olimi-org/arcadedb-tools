@@ -53,7 +53,7 @@ impl ArcadeDbClient {
             .clone()
             .create_record(self.add_auth_headers(tonic::Request::new(req)))
             .await
-            .map_err(|e| map_rpc_error("create record", class_name, e))?
+            .map_err(|e| map_write_error("create record", class_name, e))?
             .into_inner())
     }
 
@@ -84,7 +84,7 @@ impl ArcadeDbClient {
             .clone()
             .update_record(self.add_auth_headers(tonic::Request::new(req)))
             .await
-            .map_err(|e| map_rpc_error("update record", &rid.to_string(), e))?
+            .map_err(|e| map_write_error("update record", &rid.to_string(), e))?
             .into_inner();
         if !resp.success {
             // UpdateRecordResponse carries no server message — the rid is the
@@ -112,7 +112,7 @@ impl ArcadeDbClient {
             .clone()
             .delete_record(self.add_auth_headers(tonic::Request::new(req)))
             .await
-            .map_err(|e| map_rpc_error("delete record", &rid.to_string(), e))?
+            .map_err(|e| map_write_error("delete record", &rid.to_string(), e))?
             .into_inner();
         if !resp.success {
             return Err(ArcadeDbError::CommandFailed {
@@ -161,7 +161,7 @@ impl ArcadeDbClient {
             .clone()
             .bulk_insert(self.add_auth_headers(tonic::Request::new(req)))
             .await
-            .map_err(|e| map_rpc_error("bulk insert", target_class, e))?
+            .map_err(|e| map_write_error("bulk insert", target_class, e))?
             .into_inner();
 
         tracing::info!(
@@ -221,7 +221,7 @@ impl ArcadeDbClient {
             .clone()
             .bulk_insert(self.add_auth_headers(tonic::Request::new(req)))
             .await
-            .map_err(|e| map_rpc_error("bulk upsert", target_class, e))?
+            .map_err(|e| map_write_error("bulk upsert", target_class, e))?
             .into_inner();
 
         tracing::info!(

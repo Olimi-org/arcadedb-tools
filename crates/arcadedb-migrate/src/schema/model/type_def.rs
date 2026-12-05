@@ -16,13 +16,13 @@ pub struct Type {
     pub kind: TypeKind,
     /// Super-type names from the `EXTENDS <a>, <b>` clause (mirrors
     /// introspection's `parentTypes`). Structured and diffed: structural adds
-    /// emit `ALTER TYPE t SUPERTYPE +x` / `-x` (both verified to work).
+    /// emit `ALTER TYPE t SUPERTYPE +x` / `-x`.
     pub extends: Vec<String>,
     /// Create-time-only type clauses from `CREATE TYPE`, preserved **verbatim**
     /// as a [`Tail`]: `BUCKET <id>`/`BUCKETS <n>`, `PAGESIZE <size>`,
     /// `UNIDIRECTIONAL`/`LIGHTWEIGHT`/`UNIQUE`, `CUSTOM k = v`. These are
     /// deliberately **not** diffed — `ALTER TYPE` has no form for them
-    /// (verified: `ALTER TYPE t BUCKETS 4` is a syntax error), so they're
+    /// (`ALTER TYPE t BUCKETS 4` is a syntax error), so they're
     /// create-time-only (see [`super::super::ddl`] for the contract).
     pub clause: Tail,
     /// property name → definition.

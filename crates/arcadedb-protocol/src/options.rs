@@ -34,6 +34,11 @@ pub struct ClientOptions {
     /// Create the database on connect when it does not exist (the Java
     /// `DatabaseFactory.exists() → create()/open()` idiom).
     pub(crate) open_or_create: bool,
+    /// When set, `connect_with` fetches the server version once
+    /// (`GetServerInfo`) and fails
+    /// [`ArcadeDbError::ServerTooOld`](crate::ArcadeDbError::ServerTooOld)
+    /// when the server is older than this floor.
+    pub(crate) min_server_version: Option<String>,
 }
 
 impl ClientOptions {
@@ -56,7 +61,18 @@ impl ClientOptions {
             connect_backoff: Duration::from_millis(400),
             request_timeout: None,
             open_or_create: false,
+            min_server_version: None,
         }
+    }
+
+    /// After connecting, check the server release against `floor` (see
+    /// [`MIN_SERVER_VERSION`](crate::MIN_SERVER_VERSION) for the version
+    /// this crate's contract targets). One extra `GetServerInfo` round trip
+    /// at connect; the year+month line is the floor, patch releases of the
+    /// same line pass.
+    pub fn min_server_version(mut self, floor: impl Into<String>) -> Self {
+        self.min_server_version = Some(floor.into());
+        self
     }
 
     /// After connecting, create `database` if it does not exist (as a

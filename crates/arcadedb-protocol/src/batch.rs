@@ -115,8 +115,12 @@ impl Batch {
     }
 
     /// Apply DDL statements one-by-one. With `idempotent = true`,
-    /// `AlreadyExists` is treated as success (re-runnable
-    /// migrations). Returns how many statements were newly applied.
+    /// statements whose object was already there are tolerated as success
+    /// (re-runnable migrations). Returns how many statements changed
+    /// anything: since 26.10.1, `IF NOT EXISTS` / `IF EXISTS` DDL reports
+    /// its `created` / `dropped` result row, so an already-present object
+    /// is not counted (a server predating those rows falls back to the
+    /// `AlreadyExists` error text).
     pub async fn apply_ddl(
         &self,
         database: &str,
@@ -125,8 +129,12 @@ impl Batch {
     ) -> Result<usize> {
         let mut applied = 0;
         for statement in statements {
-            match self.client.execute(database, statement).await {
-                Ok(_) => applied += 1,
+            match self.client.execute_ddl_changed(database, statement).await {
+                Ok(false) => {
+                    tracing::debug!(statement = %statement, "DDL already applied");
+                    continue;
+                }
+                Ok(true) => applied += 1,
                 Err(e) => {
                     if idempotent && matches!(e, ArcadeDbError::AlreadyExists { .. }) {
                         tracing::debug!(statement = %statement, "DDL already applied");

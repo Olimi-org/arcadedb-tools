@@ -15,6 +15,7 @@ use tokio_stream::{Stream, StreamExt};
 use tonic::metadata::MetadataValue;
 use tonic::transport::Channel;
 
+use crate::compat;
 use crate::error::{ArcadeDbError, Result};
 use crate::options::ClientOptions;
 
@@ -61,21 +62,107 @@ pub use transaction::{Transaction, TxCommands};
 /// only through the error message (or, when it does set a code, gRPC's
 /// `AlreadyExists`), never a structured field, so the client detects it once
 /// at this single funnel every RPC failure passes through.
+///
+/// Since the engine's 26.10.2/26.11.1 status cleanup, `UNAVAILABLE` (database
+/// cannot serve), `ABORTED` (admission gate) and `CANCELLED` (terminated
+/// server-side) each map to their own variant; everything else stays
+/// [`ArcadeDbError::Rpc`]. For a write, use [`map_write_error`] instead —
+/// it also carries the "answer lost" rule.
 pub(crate) fn map_rpc_error(what: &str, detail: &str, err: tonic::Status) -> ArcadeDbError {
-    let message = err.message();
-    if err.code() == tonic::Code::AlreadyExists
-        || message.to_ascii_lowercase().contains("already exist")
-    {
+    if is_already_exists(&err) {
         return ArcadeDbError::AlreadyExists {
             what: what.into(),
-            message: message.into(),
+            message: err.message().into(),
         };
     }
-    ArcadeDbError::Rpc {
-        operation: what.into(),
-        detail: detail.into(),
-        status: err,
+    match err.code() {
+        tonic::Code::Unavailable => ArcadeDbError::Unavailable {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        tonic::Code::Aborted => ArcadeDbError::Busy {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        tonic::Code::Cancelled => ArcadeDbError::Cancelled {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        _ => ArcadeDbError::Rpc {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
     }
+}
+
+/// [`map_rpc_error`] for writes, plus the engine's "answer lost" rule: a
+/// write whose connection failed with a bare `UNAVAILABLE` (no
+/// `arcadedb-exception-class` trailer — the server itself never answered) or
+/// whose client deadline expired after the send
+/// ([`ArcadeDbError::WriteOutcomeUnknown`]) may already have been applied.
+/// Reconcile instead of retrying.
+pub(crate) fn map_write_error(what: &str, detail: &str, err: tonic::Status) -> ArcadeDbError {
+    if is_already_exists(&err) {
+        return ArcadeDbError::AlreadyExists {
+            what: what.into(),
+            message: err.message().into(),
+        };
+    }
+    match err.code() {
+        tonic::Code::Unavailable if exception_class(&err).is_none() => {
+            ArcadeDbError::WriteOutcomeUnknown {
+                operation: what.into(),
+                detail: detail.into(),
+                status: err,
+            }
+        }
+        tonic::Code::DeadlineExceeded => ArcadeDbError::WriteOutcomeUnknown {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        tonic::Code::Unavailable => ArcadeDbError::Unavailable {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        tonic::Code::Aborted => ArcadeDbError::Busy {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        tonic::Code::Cancelled => ArcadeDbError::Cancelled {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+        _ => ArcadeDbError::Rpc {
+            operation: what.into(),
+            detail: detail.into(),
+            status: err,
+        },
+    }
+}
+
+/// The engine reports "already exists" through the message text (or gRPC's
+/// `AlreadyExists` code) — see [`ArcadeDbError::AlreadyExists`].
+fn is_already_exists(err: &tonic::Status) -> bool {
+    err.code() == tonic::Code::AlreadyExists
+        || err.message().to_ascii_lowercase().contains("already exist")
+}
+
+/// The `arcadedb-exception-class` trailer names the engine exception that
+/// decided the status. Its presence distinguishes "the server answered"
+/// (trailer present) from "the connection dropped" (no trailer) on the same
+/// gRPC code.
+fn exception_class(err: &tonic::Status) -> Option<&str> {
+    err.metadata()
+        .get("arcadedb-exception-class")
+        .and_then(|v| v.to_str().ok())
 }
 
 /// Construct the `success = false` error for an `ExecuteCommand` response,
@@ -232,6 +319,9 @@ impl ArcadeDbClient {
                         credentials: Some(creds),
                         name: options.database.clone(),
                         r#type: "graph".into(),
+                        // The concurrent-bootstrapper race is tolerated
+                        // below by matching AlreadyExists.
+                        if_not_exists: false,
                     })
                     .await
                 {
@@ -241,8 +331,11 @@ impl ArcadeDbClient {
                     // Normalized by the map_rpc_error funnel — tolerate the
                     // concurrent-create race.
                     Err(e) => {
-                        let e =
-                            map_rpc_error("create database (open_or_create)", &options.database, e);
+                        let e = map_write_error(
+                            "create database (open_or_create)",
+                            &options.database,
+                            e,
+                        );
                         if !matches!(e, ArcadeDbError::AlreadyExists { .. }) {
                             return Err(e);
                         }
@@ -261,7 +354,7 @@ impl ArcadeDbClient {
             })
         };
 
-        Ok(Self {
+        let client = Self {
             data: ArcadeDbServiceClient::new(channel.clone()),
             admin: ArcadeDbAdminServiceClient::new(channel),
             auth: std::sync::Arc::new(AuthState {
@@ -275,7 +368,11 @@ impl ArcadeDbClient {
                 },
                 request_timeout: options.request_timeout,
             }),
-        })
+        };
+        if let Some(floor) = &options.min_server_version {
+            client.check_min_server(floor).await?;
+        }
+        Ok(client)
     }
 
     /// The database name this client is authenticated against.
@@ -308,6 +405,35 @@ impl ArcadeDbClient {
     /// The admin-service stub — for the [`admin`](crate::admin) facade.
     pub(crate) fn admin_stub(&self) -> ArcadeDbAdminServiceClient<Channel> {
         self.admin.clone()
+    }
+
+    /// The data-service stub — for the [`search`](crate::search) /
+    /// [`ts`](crate::ts) facades.
+    pub(crate) fn data_stub(&self) -> ArcadeDbServiceClient<Channel> {
+        self.data.clone()
+    }
+
+    /// The connect-time server-release check
+    /// ([`ClientOptions::min_server_version`]). An unparseable server
+    /// version passes — the check is a guardrail against pointing the client
+    /// at an unsupported release, not a capability negotiation.
+    async fn check_min_server(&self, floor: &str) -> Result<()> {
+        let info = self
+            .admin_stub()
+            .get_server_info(GetServerInfoRequest {
+                credentials: Some(self.creds()),
+            })
+            .await
+            .map_err(|e| map_rpc_error("get server info (version check)", "", e))?
+            .into_inner();
+        if compat::meets_floor(&info.version, floor)? {
+            Ok(())
+        } else {
+            Err(ArcadeDbError::ServerTooOld {
+                server: info.version,
+                min: floor.to_string(),
+            })
+        }
     }
 
     /// The body-credential template — for the [`admin`](crate::admin) facade.
@@ -387,9 +513,36 @@ mod tests {
         );
         assert!(matches!(err, ArcadeDbError::AlreadyExists { .. }));
 
-        // Everything else stays a plain Rpc error.
+        // Reads: UNAVAILABLE/ABORTED/CANCELLED map to their typed variants.
         let err = map_rpc_error("query", "SELECT 1", tonic::Status::unavailable("boom"));
+        assert!(matches!(err, ArcadeDbError::Unavailable { .. }));
+        let err = map_rpc_error("query", "SELECT 1", tonic::Status::aborted("queue full"));
+        assert!(matches!(err, ArcadeDbError::Busy { .. }));
+        let err = map_rpc_error("query", "SELECT 1", tonic::Status::cancelled("terminated"));
+        assert!(matches!(err, ArcadeDbError::Cancelled { .. }));
+        // A syntax error stays Rpc.
+        let err = map_rpc_error("query", "SELECT 1", tonic::Status::internal("syntax error"));
         assert!(matches!(err, ArcadeDbError::Rpc { .. }));
+
+        // Writes: a bare UNAVAILABLE (no exception-class trailer) means the
+        // server never answered — the write may have been applied.
+        let err = map_write_error("insert record", "#1:2", tonic::Status::unavailable("boom"));
+        assert!(matches!(err, ArcadeDbError::WriteOutcomeUnknown { .. }));
+        let err = map_write_error(
+            "insert record",
+            "#1:2",
+            tonic::Status::deadline_exceeded("timeout"),
+        );
+        assert!(matches!(err, ArcadeDbError::WriteOutcomeUnknown { .. }));
+        // ...while a server-originated UNAVAILABLE (trailer present) is
+        // inspectable Unavailable.
+        let mut status = tonic::Status::unavailable("database is closed");
+        status.metadata_mut().insert(
+            "arcadedb-exception-class",
+            "DatabaseNotAvailableException".parse().unwrap(),
+        );
+        let err = map_write_error("insert record", "#1:2", status);
+        assert!(matches!(err, ArcadeDbError::Unavailable { .. }));
 
         // And the success=false path normalizes identically.
         let err = command_failed(

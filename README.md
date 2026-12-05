@@ -9,7 +9,10 @@ Here's what you get:
 
 ## Requirements
 
-A running ArcadeDB server with the gRPC plugin.
+A running ArcadeDB server with the gRPC plugin. `arcadedb-protocol` 0.5 is
+generated from the 26.11.1 contract (see `MIN_SERVER_VERSION`); the engine
+keeps wire protocols compatible within its deprecation policy, and
+`ClientOptions::min_server_version` can enforce a floor at connect time.
 
 ## Here's how you can start:
 
@@ -17,7 +20,7 @@ Add the dependency:
 
 ```toml
 [dependencies]
-arcadedb-protocol = "0.3"
+arcadedb-protocol = "0.5"
 serde = { version = "1", features = ["derive"] }
 ```
 
@@ -108,6 +111,26 @@ arcadedb/schema/
   (`rustc_hash::FxHashMap<String, V>`).
 - `rayon` — parallel decode of large batches.
 - `serde` — serde impls for wire-identity types.
+
+## Development
+
+The integration suites run against a live server. Start the ephemeral test
+instance (tmpfs data dir, lost on restart, gRPC on 29551, a port pair clear
+of the shared instances so both can run at once):
+
+```sh
+podman compose -f deploy/compose.yaml --profile db-test up -d
+podman compose -f deploy/compose.yaml --profile db-test down
+```
+
+Run the suites against it, overriding `ARCADEDB_ADDR` (the default 50051 is
+a shared instance, not this one):
+
+```sh
+export ARCADEDB_ADDR=127.0.0.1:29551 ARCADEDB_USER=root ARCADEDB_PASSWORD=password ARCADEDB_DATABASE=live
+cargo test -p arcadedb-protocol --features integration
+cargo test -p arcadedb-migrate --features integration
+```
 
 ## License
 

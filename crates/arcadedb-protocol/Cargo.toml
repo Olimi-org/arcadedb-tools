@@ -1,6 +1,6 @@
 [package]
 name = "arcadedb-protocol"
-version = "0.4.0"
+version = "0.5.0"
 description = "A lightweight gRPC client for ArcadeDB: tonic stubs, a typed record-decode path (RecordDecode derive), and a serde_json bridge."
 repository = "https://github.com/Olimi-org/arcadedb-tools"
 homepage = "https://github.com/Olimi-org/arcadedb-tools"
@@ -10,8 +10,19 @@ categories = ["database", "api-bindings"]
 license.workspace = true
 edition.workspace = true
 
+# Engine compatibility, in the crates.io-visible metadata block: the
+# vendored proto contract and the lowest server release it targets (the
+# test suite runs against `min-server`; see MIN_SERVER_VERSION and
+# ClientOptions::min_server_version).
+[package.metadata.arcadedb]
+min-server = "26.11.1"
+contract = "v0.4.0"
+
 [features]
 default = []
+# Tests against a live server (deploy/compose.yaml). Off by default; see
+# README "Development" for the env vars the suites read.
+integration = []
 # Exact-decimal support: `rust_decimal::Decimal` ↔ the wire `decimal` kind.
 # Values wider than the 96-bit mantissa decode as errors.
 decimal = ["dep:rust_decimal"]

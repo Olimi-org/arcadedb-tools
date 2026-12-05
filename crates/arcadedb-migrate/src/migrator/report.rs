@@ -18,6 +18,11 @@ pub struct ApplyReport {
     pub no_op: bool,
     /// The DDL statements applied (empty if `no_op`).
     pub applied_statements: Vec<String>,
+    /// Statements that ran but changed nothing: `IF NOT EXISTS` /
+    /// `IF EXISTS` DDL whose object was already present (26.10.1+ servers
+    /// answer the `created` / `dropped` result row). A subset of
+    /// `applied_statements` — the server still executed them.
+    pub no_op_statements: Vec<String>,
     /// Drift the engine cannot auto-fix, surfaced as warnings (e.g.
     /// property retypes, which have no in-place engine form).
     pub warnings: Vec<String>,
@@ -41,6 +46,9 @@ impl std::fmt::Display for ApplyReport {
         )?;
         for s in &self.applied_statements {
             writeln!(f, "  + {s}")?;
+        }
+        for s in &self.no_op_statements {
+            writeln!(f, "  = {s} (already present)")?;
         }
         for o in &self.applied_overrides {
             writeln!(f, "  ~ override {o}")?;

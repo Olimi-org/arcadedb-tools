@@ -6,8 +6,8 @@
 //!
 //! - [`super::model::Type`] — the create-time-only type clauses (`BUCKETS`,
 //!   `PAGESIZE`, `UNIDIRECTIONAL`, `LIGHTWEIGHT`, `UNIQUE`, `CUSTOM`).
-//!   ArcadeDB has **no ALTER form** for them (`ALTER TYPE t BUCKETS 4` is a
-//!   syntax error — verified), so they can exist at CREATE time only.
+//!   ArcadeDB has no ALTER form for them (`ALTER TYPE t BUCKETS 4` is a
+//!   syntax error), so they can exist at CREATE time only.
 //! - [`super::model::Index`] — the `METADATA { ... }` body (a multi-key JSON
 //!   grab-bag), which introspection doesn't surface.
 //!

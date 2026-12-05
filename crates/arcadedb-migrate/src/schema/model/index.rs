@@ -15,7 +15,7 @@ pub struct Index {
     pub columns: Vec<String>,
     pub kind: IndexKind,
     /// Whether the index enforces uniqueness. Introspection surfaces this
-    /// (`"unique": true`), so it's verified, not assumed.
+    /// (`"unique": true`).
     pub unique: bool,
     /// The `METADATA { ... }` body (for `LSM_SPARSE_VECTOR` etc.) — the raw
     /// text between the braces, preserved verbatim. Because the parser stores
