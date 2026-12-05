@@ -65,7 +65,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `arcadedb-protocol` requirement bumped to 0.5.
 
-### arcadedb-record-macros 0.3.0
+### arcadedb-record-macros 0.3.1
 
 #### Added
 

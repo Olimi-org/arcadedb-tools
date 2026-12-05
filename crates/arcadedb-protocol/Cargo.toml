@@ -55,7 +55,7 @@ ahash = { version = "0.8", optional = true, features = ["serde"] }
 rustc-hash = { version = "2", optional = true }
 thiserror = "2"
 serde = { version = "1", optional = true, features = ["derive"] }
-arcadedb-record-macros = { path = "../arcadedb-record-macros", version = "0.3.0" }
+arcadedb-record-macros = { path = "../arcadedb-record-macros", version = "0.3.1" }
 # chrono is used by the decode bridge to render protobuf Timestamp → RFC3339.
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde"] }
 http = "1"
